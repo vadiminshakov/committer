@@ -84,6 +84,8 @@ if err != nil {
 }
 defer coord.Close()
 
+payload := []byte(`{"status": "paid"}`)
+
 height, err := coord.Commit(ctx, "order-42", payload)
 switch {
 case errors.Is(err, coordinator.ErrAborted):
@@ -109,7 +111,7 @@ discards it.
 ```go
 type Resource interface {
     // Prepare votes on tx. nil is YES: Commit must then succeed eventually,
-    // so reserve what it needs. An error is NO; its text reaches the caller.
+    // so reserve what it needs.
     Prepare(ctx context.Context, tx dto.Tx) error
     // Commit applies tx. It must be idempotent.
     Commit(ctx context.Context, tx dto.Tx) error
@@ -166,8 +168,9 @@ so `put` commits across both and `get` prints `hello` from either one of them.
 If `get` still returns the previous value or "key not found", retry the read
 after the participant catches up.
 
-Open [the protocol visualization](http://localhost:8080)
-and press **Play**. The coordinator's CLI port is published at `localhost:4000`,
+Open [the protocol visualization](http://localhost:8080).
+**Live** follows new events; select a transaction to replay an earlier write.
+The coordinator's CLI port is published at `localhost:4000`,
 so a local `./bin/committer put greeting hello` also works (it connects to the
 default `--addr localhost:3000` + 1000); the participants are reachable only
 inside the Compose network. The coordinator starts after both participant
@@ -238,11 +241,20 @@ Node commands accept these flags:
 ## Protocol visualization
 
 The optional web UI animates protocol messages and shows an event log, transaction
-height, key and participants. Use Play/Pause, speed and replay controls to inspect
-the exchange. It is a protocol demonstration, not a metrics or health dashboard.
+height, key and participants. It is a protocol demonstration, not a metrics or
+health dashboard.
 
 Both quick-start options enable it at [localhost:8080](http://localhost:8080).
-Open the page and press **Play** to see the message exchange.
+The page opens in **Live**, showing recorded events and following new ones
+automatically. An empty cluster shows commands for making your first write.
+
+Select a transaction by height, or choose **Replay** for all
+recorded events. Replay starts paused: use **Next step** for one event,
+**Play/Pause** and speed for animation, the event slider to seek, and **Restart**
+to return to the beginning. The replay is a snapshot; new events do not move your
+position. The **Live** button counts events received since that snapshot. Click
+**Live** to catch up, or **Replay** again to refresh the selected replay.
+Log timestamps show when events were recorded, rather than when they were replayed.
 
 For other setups, enable it on a node with `-viz-port 8080`. Use a different port
 for each node's visualization. The HTTP server listens on all interfaces; the

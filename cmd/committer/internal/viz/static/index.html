@@ -6,6 +6,7 @@
 <title>Committer — 2PC/3PC Visualizer</title>
 <style>
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   background: #0e0e0e;
@@ -15,12 +16,13 @@ body {
 }
 
 #app { display: flex; height: 100vh; }
-#canvas-wrap { flex: 1; position: relative; overflow: hidden; }
+#canvas-wrap { flex: 1; min-width: 0; position: relative; overflow: hidden; }
 canvas { display: block; width: 100%; height: 100%; }
 
 /* ── Sidebar ── */
 #sidebar {
   width: 300px;
+  flex-shrink: 0;
   background: #111111;
   border-left: 1px solid #1e1e1e;
   display: flex;
@@ -66,13 +68,13 @@ canvas { display: block; width: 100%; height: 100%; }
 }
 .log-entry .ts {
   font-size: 10px;
-  color: #3f3f46;
+  color: #71717a;
   display: inline;
   margin-right: 6px;
 }
-.log-entry.warn  { color: #a16207; }
-.log-entry.error { color: #9f1239; }
-.log-entry.debug { color: #1d4ed8; }
+.log-entry.warn  { color: #fbbf24; }
+.log-entry.error { color: #fb7185; }
+.log-entry.debug { color: #93c5fd; }
 
 /* ── Info Panel ── */
 #info {
@@ -156,23 +158,22 @@ canvas { display: block; width: 100%; height: 100%; }
 /* ── Controls ── */
 #controls {
   position: absolute;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
   background: rgba(17, 17, 17, 0.92);
   border-radius: 8px;
-  padding: 8px 16px;
-  display: flex;
-  align-items: center;
+  padding: 12px;
+  display: grid;
   gap: 12px;
   border: 1px solid #1e1e1e;
   z-index: 5;
 }
-#controls button {
+#controls button, #transaction {
   background: transparent;
   border: 1px solid #2a2a2e;
   color: #a1a1aa;
-  padding: 4px 12px;
+  padding: 6px 10px;
   border-radius: 4px;
   cursor: pointer;
   font-size: 12px;
@@ -180,28 +181,33 @@ canvas { display: block; width: 100%; height: 100%; }
   transition: all 0.15s;
   white-space: nowrap;
 }
-#controls button:hover {
+#controls button:hover:not(:disabled) {
   border-color: #52525b;
   color: #e4e4e7;
 }
 #controls button:active { opacity: 0.7; }
-#progress {
-  width: 200px;
-  height: 3px;
-  background: #1a1a1a;
-  border-radius: 2px;
-  cursor: pointer;
-  flex-shrink: 0;
+#controls button:disabled, #progress:disabled { opacity: 0.4; cursor: default; }
+#controls button[aria-pressed="true"] { color: #f59e0b; border-color: #a16207; }
+button:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 2px solid #f59e0b;
+  outline-offset: 3px;
 }
-#progress-bar {
-  height: 100%;
-  background: #f59e0b;
-  border-radius: 2px;
-  transition: width 0.08s linear;
+.control-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mode-switch { display: flex; gap: 4px; }
+#controls label { font-size: 11px; color: #a1a1aa; }
+#transaction { background: #111111; min-width: 0; max-width: 230px; text-overflow: ellipsis; }
+#playback-state { font-size: 11px; color: #a1a1aa; margin-left: auto; }
+#connection-status { font-size: 12px; color: #fb7185; }
+#progress {
+  flex: 1;
+  min-width: 80px;
+  width: 80px;
+  accent-color: #f59e0b;
+  cursor: pointer;
 }
 #progress-text {
   font-size: 11px;
-  color: #52525b;
+  color: #a1a1aa;
   font-variant-numeric: tabular-nums;
   min-width: 44px;
   text-align: right;
@@ -215,7 +221,6 @@ canvas { display: block; width: 100%; height: 100%; }
   height: 3px;
   background: #1a1a1a;
   border-radius: 2px;
-  outline: none;
 }
 #speed-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -236,12 +241,44 @@ canvas { display: block; width: 100%; height: 100%; }
   font-variant-numeric: tabular-nums;
   min-width: 28px;
 }
+#empty-state {
+  position: absolute;
+  top: 42%;
+  left: 50%;
+  transform: translate(-50%, -30%);
+  width: min(440px, calc(100% - 32px));
+  padding: 20px;
+  background: rgba(17, 17, 17, 0.97);
+  border: 1px solid #2a2a2e;
+  border-radius: 8px;
+  z-index: 2;
+}
+#empty-state h3 { font-size: 15px; margin-bottom: 8px; }
+#empty-state p { color: #a1a1aa; font-size: 12px; line-height: 1.6; }
+#empty-state .command-label { margin-top: 12px; }
+#empty-state code { display: block; margin-top: 4px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 1100px) {
+  #sidebar { width: 250px; }
+  #playback-state { flex-basis: 100%; margin-left: 0; }
+}
+@media (max-width: 760px) {
+  #app { flex-direction: column; }
+  #canvas-wrap { flex: none; height: 75vh; min-height: 660px; }
+  #sidebar { width: 100%; height: 25vh; min-height: 160px; border-left: 0; border-top: 1px solid #1e1e1e; }
+  body { overflow: auto; }
+  #info { top: 10px; left: 10px; padding: 10px; min-width: 170px; }
+  #controls { left: 10px; right: 10px; bottom: 10px; }
+  .mode-switch { flex-basis: 100%; }
+  #transaction { flex: 1; max-width: none; min-width: 160px; }
+  #speed { margin-left: auto; }
+  #empty-state { top: 180px; transform: translateX(-50%); padding: 14px; }
+}
 </style>
 </head>
 <body>
 <div id="app">
   <div id="canvas-wrap">
-    <canvas id="canvas"></canvas>
+    <canvas id="canvas" aria-label="Protocol message animation; the same events are listed in the event log"></canvas>
     <div id="info">
       <h2><span class="dot" id="status-dot"></span> Committer</h2>
       <div id="phases">
@@ -256,15 +293,36 @@ canvas { display: block; width: 100%; height: 100%; }
       <div class="stat"><span>Cohorts</span><span id="info-cohorts">0</span></div>
       <div class="stat"><span>Events</span><span id="info-events">0</span></div>
     </div>
+    <div id="empty-state" hidden>
+      <h3>Waiting for your first transaction</h3>
+      <p>Write through the coordinator to see the protocol in action. Live follows new events automatically.</p>
+      <p class="command-label">Local CLI (coordinator started with <code style="display:inline">-cli</code>):</p>
+      <code id="first-command">./bin/committer put greeting hello</code>
+      <p class="command-label">Docker Compose demo:</p>
+      <code>docker compose exec coordinator committer put greeting hello</code>
+    </div>
     <div id="controls">
-      <button id="btn-play">▶ Play</button>
-      <button id="btn-reset">↺ Reset</button>
-      <div id="progress"><div id="progress-bar"></div></div>
-      <span id="progress-text">0 / 0</span>
-      <div id="speed">
-        <label>Speed</label>
-        <input type="range" id="speed-slider" min="1" max="20" value="5">
-        <span id="speed-val">0.5x</span>
+      <div class="control-row">
+        <div class="mode-switch" role="group" aria-label="Playback mode">
+          <button id="btn-live" aria-pressed="true">Live</button>
+          <button id="btn-replay" aria-pressed="false">Replay</button>
+        </div>
+        <label for="transaction">Transaction</label>
+        <select id="transaction"><option value="">All transactions</option></select>
+        <span id="playback-state" role="status">Connecting…</span>
+      </div>
+      <div id="connection-status" role="status" hidden></div>
+      <div class="control-row">
+        <button id="btn-play" disabled>▶ Play</button>
+        <button id="btn-step" disabled>Next step →</button>
+        <button id="btn-reset" disabled>↺ Restart</button>
+        <input type="range" id="progress" min="0" max="0" value="0" step="1" aria-label="Event position" disabled>
+        <span id="progress-text">0 / 0</span>
+        <div id="speed">
+          <label for="speed-slider">Speed</label>
+          <input type="range" id="speed-slider" min="1" max="20" value="5">
+          <span id="speed-val">0.5x</span>
+        </div>
       </div>
     </div>
   </div>
@@ -285,7 +343,16 @@ const phasePrecommit = document.getElementById('phase-precommit');
 const phaseCommit = document.getElementById('phase-commit');
 const statusDot = document.getElementById('status-dot');
 const progressText = document.getElementById('progress-text');
-const progressBar = document.getElementById('progress-bar');
+const progress = document.getElementById('progress');
+const transactionSelect = document.getElementById('transaction');
+const liveButton = document.getElementById('btn-live');
+const replayButton = document.getElementById('btn-replay');
+const playButton = document.getElementById('btn-play');
+const stepButton = document.getElementById('btn-step');
+const resetButton = document.getElementById('btn-reset');
+const playbackState = document.getElementById('playback-state');
+const connectionStatus = document.getElementById('connection-status');
+const emptyState = document.getElementById('empty-state');
 const speedVal = document.getElementById('speed-val');
 const logCountEl = document.getElementById('log-count');
 const infoHeight = document.getElementById('info-height');
@@ -293,12 +360,18 @@ const infoKey = document.getElementById('info-key');
 const infoCohorts = document.getElementById('info-cohorts');
 const infoEvents = document.getElementById('info-events');
 
+let allEvents = [];
 let events = [];
 let configuredCohorts = [];
 let roleConfig = {};
 let currentIndex = 0;
+let mode = 'live';
 let playing = false;
-let stepScheduled = false;
+let playbackTimer = null;
+let replaySourceSize = 0;
+let transactionOptions = '';
+let loaded = false;
+let animateEvents = true;
 let speed = 0.5;
 let animations = [];
 let nodes = {};
@@ -330,10 +403,11 @@ function layoutNodes() {
   const cohortAddrs    = [...new Set([...safeConfigured, ...eventCohorts])];
 
   nodes['Coordinator'] = {
-    x: w / 2, y: h * 0.18, label: 'Coordinator', isCoord: true,
+    x: w < 600 ? w * 0.76 : w / 2, y: h * 0.18, label: 'Coordinator', isCoord: true,
   };
 
   const count = cohortAddrs.length;
+  infoCohorts.textContent = count;
   if (count === 0) return;
 
   const totalWidth = Math.min(w * 0.62, 500);
@@ -349,8 +423,6 @@ function layoutNodes() {
       isCoord: false,
     };
   });
-
-  infoCohorts.textContent = count;
 }
 
 function shortAddr(addr) {
@@ -451,6 +523,10 @@ function roundRect(x, y, w, h, r) {
 /* ── Events ── */
 
 function processEvent(ev) {
+  const log = (level, message) => addLog(level, message, ev);
+  if (ev.height != null && infoHeight.textContent !== String(ev.height)) {
+    infoKey.textContent = '—';
+  }
   switch (ev.kindName) {
     case 'CoordPropose':
       if (!ev.cohort) {
@@ -459,12 +535,12 @@ function processEvent(ev) {
         Object.values(nodes).forEach(n => {
           if (!n.isCoord) addAnimation('Coordinator', n.fullLabel, 'PROPOSE', COLORS.propose);
         });
-        addLog('info', `Coordinator → PROPOSE  (key=${ev.key}, h=${ev.height})`);
+        log('info', `Coordinator → PROPOSE  (key=${ev.key}, h=${ev.height})`);
       } else {
         const color = ev.result === 'ok' ? COLORS.ack : COLORS.nack;
         const label = ev.result === 'ok' ? 'ACK ✓' : 'NACK ✗';
         addAnimation(ev.cohort, 'Coordinator', label, color);
-        addLog(ev.result === 'ok' ? 'info' : 'error', `Cohort ${ev.cohort} → ${label}`);
+        log(ev.result === 'ok' ? 'info' : 'error', `Cohort ${ev.cohort} → ${label}`);
       }
       break;
 
@@ -474,12 +550,12 @@ function processEvent(ev) {
         Object.values(nodes).forEach(n => {
           if (!n.isCoord) addAnimation('Coordinator', n.fullLabel, 'PRECOMMIT', COLORS.precommit);
         });
-        addLog('info', `Coordinator → PRECOMMIT  (h=${ev.height})`);
+        log('info', `Coordinator → PRECOMMIT  (h=${ev.height})`);
       } else {
         const color = ev.result === 'ok' ? COLORS.ack : COLORS.nack;
         const label = ev.result === 'ok' ? 'ACK ✓' : 'NACK ✗';
         addAnimation(ev.cohort, 'Coordinator', label, color);
-        addLog(ev.result === 'ok' ? 'info' : 'error', `Cohort ${ev.cohort} → ${label}`);
+        log(ev.result === 'ok' ? 'info' : 'error', `Cohort ${ev.cohort} → ${label}`);
       }
       break;
 
@@ -490,12 +566,12 @@ function processEvent(ev) {
         Object.values(nodes).forEach(n => {
           if (!n.isCoord) addAnimation('Coordinator', n.fullLabel, 'COMMIT', COLORS.commit);
         });
-        addLog('info', `Coordinator → COMMIT  (h=${ev.height})`);
+        log('info', `Coordinator → COMMIT  (h=${ev.height})`);
       } else {
         const color = ev.result === 'ok' ? COLORS.ack : COLORS.nack;
         const label = ev.result === 'ok' ? 'ACK ✓' : 'NACK ✗';
         addAnimation(ev.cohort, 'Coordinator', label, color);
-        addLog(ev.result === 'ok' ? 'info' : 'error', `Cohort ${ev.cohort} → ${label}`);
+        log(ev.result === 'ok' ? 'info' : 'error', `Cohort ${ev.cohort} → ${label}`);
       }
       break;
 
@@ -506,17 +582,17 @@ function processEvent(ev) {
         Object.values(nodes).forEach(n => {
           if (!n.isCoord) addAnimation('Coordinator', n.fullLabel, 'ABORT', COLORS.abort);
         });
-        addLog('error', `Coordinator → ABORT  ${ev.message || ''}`);
+        log('error', `Coordinator → ABORT  ${ev.message || ''}`);
       } else {
         const accepted = ev.result === 'ok';
         const label = accepted ? 'ACK ✓' : 'NACK ✗';
         addAnimation(ev.cohort, 'Coordinator', label, accepted ? COLORS.ack : COLORS.nack);
-        addLog(accepted ? 'info' : 'error', `Cohort ${ev.cohort} → ${label} (ABORT)`);
+        log(accepted ? 'info' : 'error', `Cohort ${ev.cohort} → ${label} (ABORT)`);
       }
       break;
 
     case 'CoordHeightSync':
-      addLog('debug', `Coordinator → HEIGHT SYNC  (h=${ev.height})`);
+      log('debug', `Coordinator → HEIGHT SYNC  (h=${ev.height})`);
       break;
 
     case 'CohortPropose': {
@@ -527,7 +603,7 @@ function processEvent(ev) {
         addAnimation('Coordinator', selfNode, 'PROPOSE', COLORS.propose);
         addAnimation(selfNode, 'Coordinator', 'ACK ✓', COLORS.ack);
       }
-      addLog('debug', `Cohort → PROPOSE  (key=${ev.key}, h=${ev.height})`);
+      log('debug', `Cohort → PROPOSE  (key=${ev.key}, h=${ev.height})`);
       break;
     }
 
@@ -538,7 +614,7 @@ function processEvent(ev) {
         addAnimation('Coordinator', selfNode, 'PRECOMMIT', COLORS.precommit);
         addAnimation(selfNode, 'Coordinator', 'ACK ✓', COLORS.ack);
       }
-      addLog('debug', `Cohort → PRECOMMIT  (h=${ev.height})`);
+      log('debug', `Cohort → PRECOMMIT  (h=${ev.height})`);
       break;
     }
 
@@ -553,8 +629,8 @@ function processEvent(ev) {
           updateStatus('');
         }
       }
-      if (ev.result === 'ok') addLog('info', `Cohort → COMMITTED ✓  (h=${ev.height})`);
-      else addLog('debug', `Cohort → COMMIT  (h=${ev.height})`);
+      if (ev.result === 'ok') log('info', `Cohort → COMMITTED ✓  (h=${ev.height})`);
+      else log('debug', `Cohort → COMMIT  (h=${ev.height})`);
       break;
     }
 
@@ -565,12 +641,12 @@ function processEvent(ev) {
         updateStatus('abort');
         addAnimation('Coordinator', selfNode, 'ABORT', COLORS.abort);
       }
-      addLog('warn', `Cohort → ABORT  (h=${ev.height})  ${ev.message || ''}`);
+      log('warn', `Cohort → ABORT  (h=${ev.height})  ${ev.message || ''}`);
       break;
     }
 
     case 'Log':
-      addLog((ev.level || 'info').toLowerCase(), ev.message);
+      log((ev.level || 'info').toLowerCase(), ev.message);
       break;
   }
 
@@ -580,6 +656,7 @@ function processEvent(ev) {
 }
 
 function addAnimation(from, to, label, color) {
+  if (!animateEvents) return;
   animations.push({ from, to, label, color, progress: 0, startTime: Date.now() });
 }
 
@@ -612,33 +689,55 @@ function updateStatus(state) {
 
 /* ── Log ── */
 
-function addLog(level, msg) {
+function addLog(level, msg, event) {
   const div = document.createElement('div');
   div.className = `log-entry ${level}`;
-  const ts = new Date().toLocaleTimeString('en-US', { hour12: false });
-  div.innerHTML = `<span class="ts">${ts}</span>${escapeHtml(msg)}`;
+  const stamp = document.createElement('span');
+  stamp.className = 'ts';
+  stamp.textContent = new Date(event.timestamp).toLocaleTimeString('en-US', { hour12: false });
+  stamp.title = event.timestamp;
+  div.append(stamp, document.createTextNode(` #${event.height} ${msg}`));
   logEl.appendChild(div);
   logEl.scrollTop = logEl.scrollHeight;
   logCount++;
   logCountEl.textContent = String(logCount);
 }
 
-function escapeHtml(s) {
-  const d = document.createElement('div');
-  d.textContent = s;
-  return d.innerHTML;
-}
-
 /* ── Progress ── */
 
 function updateProgress() {
   progressText.textContent = `${currentIndex} / ${events.length}`;
-  progressBar.style.width = events.length ? `${(currentIndex / events.length) * 100}%` : '0%';
+  progress.max = events.length;
+  progress.value = currentIndex;
+  progress.setAttribute('aria-valuetext', `Event ${currentIndex} of ${events.length}`);
+  infoEvents.textContent = events.length;
+  const replay = mode === 'replay';
+  liveButton.setAttribute('aria-pressed', String(!replay));
+  replayButton.setAttribute('aria-pressed', String(replay));
+  playButton.textContent = replay && playing ? '⏸ Pause' : '▶ Play';
+  playButton.disabled = !replay || events.length === 0;
+  stepButton.disabled = !replay || currentIndex >= events.length;
+  resetButton.disabled = !replay || events.length === 0;
+  progress.disabled = !replay || events.length === 0;
+  emptyState.hidden = !loaded || allEvents.length > 0 || events.length > 0;
+
+  const newCount = Math.max(0, allEvents.length - replaySourceSize);
+  liveButton.textContent = replay && newCount > 0 ? `Live · ${newCount} new` : 'Live';
+  if (!loaded) {
+    playbackState.textContent = 'Connecting…';
+  } else if (!replay) {
+    playbackState.textContent = currentIndex < events.length ? 'Following events' : 'Waiting for new events';
+  } else if (playing) {
+    playbackState.textContent = 'Playing replay';
+  } else {
+    playbackState.textContent = currentIndex === events.length && events.length > 0 ? 'Replay complete' : 'Replay paused';
+  }
 }
 
 /* ── Playback ── */
 
 function reset() {
+  pause();
   currentIndex = 0;
   animations = [];
   logEl.innerHTML = '';
@@ -654,105 +753,152 @@ function reset() {
 }
 
 function play() {
-  if (currentIndex >= events.length) reset();
+  pause();
+  if (mode === 'replay' && currentIndex >= events.length) reset();
   playing = true;
-  document.getElementById('btn-play').textContent = '⏸ Pause';
   playStep();
 }
 
 function pause() {
   playing = false;
-  stepScheduled = false;
-  document.getElementById('btn-play').textContent = '▶ Play';
+  clearTimeout(playbackTimer);
+  playbackTimer = null;
+  updateProgress();
 }
 
 function playStep() {
-  if (!playing) { stepScheduled = false; return; }
+  playbackTimer = null;
+  if (!playing) return;
   if (currentIndex >= events.length) {
-    updateStatus('');
-    stepScheduled = false;
+    if (mode === 'replay') playing = false;
+    updateProgress();
     return;
   }
-  stepScheduled = true;
   processEvent(events[currentIndex]);
   currentIndex++;
+  if (currentIndex < events.length) {
+    playbackTimer = setTimeout(playStep, 400 / speed);
+  } else if (mode === 'replay') {
+    playing = false;
+  }
   updateProgress();
-  setTimeout(playStep, 400 / speed);
+}
+
+function seek(index) {
+  reset();
+  animateEvents = false;
+  while (currentIndex < Math.min(index, events.length)) {
+    processEvent(events[currentIndex++]);
+  }
+  animateEvents = true;
+  updateProgress();
+  draw();
+}
+
+function replay() {
+  pause();
+  mode = 'replay';
+  const height = transactionSelect.value;
+  events = allEvents.filter(event => height === '' || String(event.height) === height);
+  replaySourceSize = allEvents.length;
+  layoutNodes();
+  reset();
+}
+
+function live() {
+  pause();
+  mode = 'live';
+  transactionSelect.value = '';
+  updateTransactions();
+  events = allEvents.slice();
+  layoutNodes();
+  seek(events.length);
+  play();
+}
+
+function updateTransactions() {
+  const selected = transactionSelect.value;
+  const transactions = new Map();
+  for (const event of allEvents) {
+    if (event.height == null || event.kindName === 'Log') continue;
+    const height = String(event.height);
+    transactions.set(height, event.key || transactions.get(height) || '');
+  }
+  if (selected !== '' && !transactions.has(selected)) transactions.set(selected, '(saved replay)');
+  const options = JSON.stringify([...transactions]);
+  if (options === transactionOptions) return;
+  transactionOptions = options;
+  transactionSelect.replaceChildren(new Option('All transactions', ''));
+  for (const [height, key] of transactions) {
+    transactionSelect.add(new Option(`#${height}${key ? ' · ' + key : ''}`, height));
+  }
+  transactionSelect.value = selected;
 }
 
 /* ── API ── */
 
-async function loadEvents() {
-  try {
-    const res  = await fetch('/api/events');
-    events     = await res.json();
-    layoutNodes();
-    infoEvents.textContent = events.length;
-    updateProgress();
-    draw();
-  } catch (e) {
-    addLog('error', 'Failed to load events: ' + e.message);
-  }
+async function fetchJSON(path) {
+  const response = await fetch(path, { signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+  return response.json();
 }
 
 async function pollEvents() {
   try {
-    const res  = await fetch('/api/events');
-    events     = await res.json();
-    layoutNodes();
-    infoEvents.textContent = events.length;
+    if (!loaded) {
+      roleConfig = await fetchJSON('/api/config');
+      const cohorts = await fetchJSON('/api/cohorts');
+      configuredCohorts = Array.isArray(cohorts) ? cohorts : [];
+      const coordinator = roleConfig.role === 'coordinator' ? roleConfig.addr : roleConfig.coordinator;
+      const target = (coordinator || 'localhost:3000').replace(/^(0\.0\.0\.0|\[::\]):/, 'localhost:');
+      const addrFlag = target === 'localhost:3000' ? '' : ` --addr '${target.replaceAll("'", "'\\''")}'`;
+      document.getElementById('first-command').textContent = `./bin/committer put${addrFlag} greeting hello`;
+      updatePhase('');
+    }
+    const incoming = await fetchJSON('/api/events');
+    if (!Array.isArray(incoming)) throw new Error('Invalid events response');
+    const restarted = allEvents.length > 0 &&
+      (incoming.length < allEvents.length || incoming[0]?.timestamp !== allEvents[0].timestamp);
+    const firstLoad = !loaded;
+    allEvents = incoming;
+    loaded = true;
+    connectionStatus.hidden = true;
+    if (restarted) replaySourceSize = 0;
+    updateTransactions();
+    if (mode === 'live') {
+      events = allEvents.slice();
+      layoutNodes();
+      if (firstLoad) seek(events.length);
+      else if (restarted) reset();
+      if (playbackTimer === null) play();
+    }
     updateProgress();
     draw();
-    if (playing && !stepScheduled && currentIndex < events.length) {
-      playStep();
-    }
   } catch (e) {
-    addLog('error', 'Failed to poll events: ' + e.message);
-  }
-}
-
-async function loadConfig() {
-  try {
-    const res  = await fetch('/api/config');
-    roleConfig = await res.json();
-    updatePhase('');
-  } catch (e) {
-    console.error('loadConfig failed:', e);
-  }
-}
-
-async function loadCohorts() {
-  try {
-    const res         = await fetch('/api/cohorts');
-    const data        = await res.json();
-    configuredCohorts = Array.isArray(data) ? data : [];
-    layoutNodes();
-    draw();
-  } catch (e) {
-    console.error('loadCohorts failed:', e);
+    connectionStatus.textContent = `Connection lost. Retrying… (${e.message})`;
+    connectionStatus.hidden = false;
+  } finally {
+    setTimeout(pollEvents, 3000);
   }
 }
 
 /* ── Controls ── */
 
-document.getElementById('btn-play').onclick  = () => playing ? pause() : play();
-document.getElementById('btn-reset').onclick = () => { pause(); reset(); };
+liveButton.onclick = live;
+replayButton.onclick = replay;
+transactionSelect.onchange = replay;
+playButton.onclick = () => playing ? pause() : play();
+resetButton.onclick = reset;
+stepButton.onclick = () => {
+  pause();
+  if (currentIndex < events.length) processEvent(events[currentIndex++]);
+  updateProgress();
+};
+progress.oninput = () => seek(Number(progress.value));
 
 document.getElementById('speed-slider').oninput = function () {
   speed = this.value / 10;
   speedVal.textContent = speed.toFixed(1) + 'x';
-};
-
-document.getElementById('progress').onclick = function (e) {
-  const rect       = this.getBoundingClientRect();
-  const pct        = (e.clientX - rect.left) / rect.width;
-  const targetIdx  = Math.floor(pct * events.length);
-  reset();
-  for (let i = 0; i < targetIdx; i++) {
-    processEvent(events[i]);
-    currentIndex++;
-  }
-  updateProgress();
 };
 
 window.onresize = () => { resize(); draw(); };
@@ -772,15 +918,9 @@ function tick() {
 
 /* ── Bootstrap ── */
 
-(async function () {
-  await loadConfig();
-  await loadCohorts();
-  resize();
-  await loadEvents();
-  tick();
-  setInterval(pollEvents, 3000);
-  play();
-})();
+resize();
+tick();
+pollEvents();
 </script>
 </body>
 </html>
