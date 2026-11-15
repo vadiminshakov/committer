@@ -110,8 +110,9 @@ discards it.
 
 ```go
 type Resource interface {
-    // Prepare votes on tx. nil is YES: Commit must then succeed eventually,
-    // so reserve what it needs.
+    // Prepare votes on tx: nil is YES, any error is NO. A YES may still
+    // end in Abort, but if the decision is COMMIT, Commit is retried
+    // until it succeeds, so reserve what it needs now.
     Prepare(ctx context.Context, tx dto.Tx) error
     // Commit applies tx. It must be idempotent.
     Commit(ctx context.Context, tx dto.Tx) error

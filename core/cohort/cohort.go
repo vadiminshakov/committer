@@ -29,9 +29,9 @@ type wal interface {
 //
 //go:generate mockgen -destination=../../mocks/mock_resource.go -package=mocks . Resource
 type Resource interface {
-	// Prepare votes on tx. Returning nil is a YES vote: from then on Commit
-	// for this height must succeed eventually, so reserve or lock whatever
-	// it needs.
+	// Prepare votes on tx: nil is YES, any error is NO. A YES may still end
+	// in Abort, but if the decision is COMMIT, Commit for this height is
+	// retried until it succeeds, so reserve or lock what it needs now.
 	Prepare(ctx context.Context, tx dto.Tx) error
 	// Commit applies tx. It must be idempotent: after a crash it may be
 	// called again for a height that was already applied. A returned error
