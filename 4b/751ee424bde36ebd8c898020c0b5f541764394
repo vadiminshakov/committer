@@ -1,0 +1,16 @@
+README.md
+  h_786988a78af769 113-115
+core/cohort/cohort.go
+  h_786988a78af769 32-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4b751ee424bde36ebd8c898020c0b5f541764394",
+  "prompts": {},
+  "humans": {
+    "h_786988a78af769": {
+      "author": "Vadim Inshakov <vadiminshakov@gmail.com>"
+    }
+  }
+}
