@@ -68,7 +68,7 @@ participant, err := cohort.Start(ctx, cohort.Config{
     Addr:        "localhost:3001",
     Coordinator: "localhost:3000",
     DataDir:     ".data/orders", // WAL; reuse it across restarts
-}, ordersDB) // your cohort.Resource, see below
+}, ordersDB) // your cohort.Resource
 if err != nil {
     return err
 }
@@ -103,10 +103,8 @@ the background and keep retrying until they succeed.
 
 ### Resource
 
-A cohort runs the protocol but knows nothing about your data. At each protocol
-step it calls the `cohort.Resource` you pass to `cohort.Start`: this is where
-your storage decides whether it can accept a transaction and then applies or
-discards it.
+At each protocol step the cohort calls the `cohort.Resource` you pass to
+`cohort.Start`:
 
 ```go
 type Resource interface {
@@ -127,11 +125,10 @@ payload passed to `coord.Commit`; their meaning is up to your resource.
 
 **What the participant guarantees your resource:** calls arrive one at a time,
 in height order. After a restart the participant repeats the last COMMIT or
-ABORT, since a crash may have interrupted it. It also calls `Abort` for the next
-height: the participant records its vote in the WAL only after `Prepare`
-returns, so a crash in between may leave a reservation it cannot see. That vote
-never reached the coordinator, so aborting is safe. A failed `Commit` or
-`Abort` is retried.
+ABORT. It also calls `Abort` for the next height: the participant records its
+vote in the WAL only after `Prepare` returns, so a crash in between may leave a
+reservation it cannot see. That vote never reached the coordinator, so aborting
+is safe. A failed `Commit` or `Abort` is retried.
 
 Finish transactions and Resource calls before closing a cohort. `Close()`
 cancels background work and closes the node without waiting for in-flight
@@ -165,26 +162,21 @@ docker compose exec cohort2 committer get greeting
 The cluster runs one coordinator and two participants (`cohort` and `cohort2`),
 so `put` commits across both and `get` prints `hello` from either one of them.
 
-`put` records the COMMIT decision; the participant applies it asynchronously.
-If `get` still returns the previous value or "key not found", retry the read
-after the participant catches up.
+`put` records the COMMIT decision; participants apply it asynchronously.
 
-Open [the protocol visualization](http://localhost:8080).
-**Live** follows new events; select a transaction to replay an earlier write.
-The coordinator's CLI port is published at `localhost:4000`,
-so a local `./bin/committer put greeting hello` also works (it connects to the
-default `--addr localhost:3000` + 1000); the participants are reachable only
-inside the Compose network. The coordinator starts after both participant
-containers. Ports 4000 and 8080 must be available.
+Open [the protocol visualization](http://localhost:8080), described
+[below](#protocol-visualization). The coordinator's CLI port is published at
+`localhost:4000`, so a local `./bin/committer put greeting hello` also works;
+the participants are reachable only inside the Compose network. The coordinator
+starts after both participant containers. Ports 4000 and 8080 must be available.
 
 Use `docker compose logs -f` to see node logs and `docker compose down` to stop
-the nodes. Named volumes preserve their databases and WAL across restarts. To
-delete the data, run `docker compose down --volumes` (this permanently removes
-all nodes' data). This Compose setup is intended for local use.
+the nodes. Named volumes preserve their databases and WAL across restarts;
+`docker compose down --volumes` deletes them.
 
 ### Run locally with the CLI
 
-Requires **Go 1.25 or newer**, `make`, and free ports 3000, 3001 and 8080.
+Requires **Go 1.25 or newer**, `make`, and free ports 3000, 3001, 4000, 4001 and 8080.
 Run commands from the repository root.
 
 ```bash
@@ -201,7 +193,7 @@ make build
 ./bin/committer get greeting
 ```
 
-`put` confirms a durable COMMIT decision, before all participants necessarily
+`put` confirms a durable COMMIT decision before all participants necessarily
 apply it. An immediate `get` may return the previous value or "key not found";
 retry the read after the participant catches up.
 
@@ -209,18 +201,17 @@ retry the read after the participant catches up.
 
 `--addr` is the node's `-addr`. `put` goes to a coordinator (default
 `localhost:3000`) and `get` to a cohort (default `localhost:3001`), so `--addr`
-can be omitted here. The nodes must run with `-cli`: it opens a separate CLI port,
-the `-addr` port + 1000, which `put` and `get` connect to.
+can be omitted here. The nodes must run with `-cli`; see
+[Node configuration](#node-configuration).
 
 Put CLI flags **before** key/value arguments.
 Quote values containing spaces: `./bin/committer put greeting "hello world"`.
 Requests have a 5-second deadline, configurable with `--timeout 10s`.
 
-`get` reads the target cohort's committed data. If a request fails, check its error message and node logs. A timeout or lost
-connection during `put` does not by itself establish whether the transaction committed.
+`get` reads the target cohort's committed data. A timeout or lost connection
+during `put` does not by itself establish whether the transaction committed.
 
-For 3PC, pass `-committype three-phase` to **both** nodes. The cohort's
-`-timeout 1s` controls its autocommit delay and decision polling interval.
+For 3PC, pass `-committype three-phase` to **both** nodes.
 Run `./bin/committer --help` or `./bin/committer coordinator -h` for help.
 To install the binary: `go install github.com/vadiminshakov/committer/v2/cmd/committer@latest`.
 
@@ -250,16 +241,13 @@ The page opens in **Live**, showing recorded events and following new ones
 automatically. An empty cluster shows commands for making your first write.
 
 Select a transaction by height, or choose **Replay** for all
-recorded events. Replay starts paused: use **Next step** for one event,
-**Play/Pause** and speed for animation, the event slider to seek, and **Restart**
-to return to the beginning. The replay is a snapshot; new events do not move your
-position. The **Live** button counts events received since that snapshot. Click
-**Live** to catch up, or **Replay** again to refresh the selected replay.
-Log timestamps show when events were recorded, rather than when they were replayed.
+recorded events. Replay starts paused: advance one event with **Next step**,
+animate with **Play/Pause** and the speed control, seek with the event slider,
+or **Restart** from the beginning. The replay is a snapshot; click **Live** to
+catch up, or **Replay** again to refresh it.
 
-For other setups, enable it on a node with `-viz-port 8080`. Use a different port
-for each node's visualization. The HTTP server listens on all interfaces; the
-displayed localhost URL is for local access.
+For other setups, enable it on a node with `-viz-port 8080`, using a different
+port for each node's visualization.
 
 ## **Atomic Commit Protocols**
 
