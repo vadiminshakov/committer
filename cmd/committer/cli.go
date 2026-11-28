@@ -148,8 +148,7 @@ func invokeCLIOperation(
 
 // getWithRetry waits for a cohort to apply a recently committed value.
 // put returns once the COMMIT decision is durable; cohorts apply it
-// asynchronously, so an immediate get may miss. Retrying NotFound within the
-// request deadline makes the demo happy path reliable.
+// asynchronously, so an immediate get may miss.
 func getWithRetry(ctx context.Context, cli *cliapi.Client, key string) ([]byte, error) {
 	interval := getRetryInterval
 	var lastErr error
