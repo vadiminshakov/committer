@@ -3,7 +3,10 @@
 //
 // Usage:
 //
-//	# Start a cohort and a coordinator; -cli lets them serve put and get.
+//	# One-command local demo (CLI + visualization).
+//	./committer demo
+//
+//	# Or start nodes yourself; -cli lets them serve put and get.
 //	./committer cohort -addr=localhost:3001 -coordinator=localhost:3000 -cli
 //	./committer coordinator -addr=localhost:3000 -cohorts=localhost:3001 -cli
 //
@@ -20,15 +23,18 @@ import (
 
 const usage = `Usage: committer <command> [flags] [arguments]
 
+Quick start:
+  demo     one-command local cluster (2PC, CLI + visualization)
+
 Node commands:
   coordinator -addr localhost:3000 -cohorts localhost:3001 -cli
   cohort -addr localhost:3001 -coordinator localhost:3000 -cli
 
 CLI commands, for nodes started with -cli (flags must precede arguments):
-  put    --addr localhost:3000 KEY VALUE    (a coordinator's -addr)
-  get    --addr localhost:3001 KEY          (a cohort's -addr)
+  put    -addr localhost:3000 KEY VALUE    (a coordinator's -addr)
+  get    -addr localhost:3001 KEY          (a cohort's -addr)
 
-The CLI connects to the node's -addr port + 1000.
+The CLI connects to the node's -addr port + 1000 (printed when the node starts).
 
 Use 'committer <command> -h' for command options.
 `
@@ -48,6 +54,8 @@ func execute(args []string, stdout, stderr io.Writer) error {
 	}
 
 	switch args[0] {
+	case "demo":
+		return runDemo(stdout, stderr)
 	case cmdPut, cmdGet:
 		return runCLICommand(args[0], args[1:], stdout, stderr)
 	case roleCoordinator, roleCohort:

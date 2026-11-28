@@ -91,6 +91,13 @@ func runNode(role string, args []string, stderr io.Writer) error {
 		return err
 	}
 
+	if conf.ClientAddr != "" {
+		slog.Info("CLI ready",
+			"put_get", conf.ClientAddr,
+			"protocol_addr", conf.Addr,
+			"note", fmt.Sprintf("CLI listens on protocol port + %d", clientAddrPortOffset))
+	}
+
 	<-signals
 
 	return stop()
@@ -194,13 +201,28 @@ func parseNodeFlags(role string, args []string, output io.Writer) (*nodeConfig, 
 
 	flagset.StringVar(&conf.Addr, "addr", defaultAddr, "protocol listen address (host:port)")
 	cli := flagset.Bool("cli", false,
-		fmt.Sprintf("serve put (coordinator) and get (cohort) on the protocol port + %d", clientAddrPortOffset))
-	flagset.StringVar(&conf.Coordinator, "coordinator", "", "coordinator address (required for cohort command)")
-	commitType := flagset.String("committype", dto.ProtocolTwoPhase.String(), "two-phase or three-phase")
-	timeout := flagset.String("timeout", "1s", "3PC timeout, e.g. 1s or 500ms (bare numbers mean milliseconds)")
-	cohorts := flagset.String("cohorts", "", "comma-separated participant addresses (required for coordinator command)")
+		fmt.Sprintf("serve put (coordinator) or get (cohort) on the protocol port + %d", clientAddrPortOffset))
+	cliAddr := flagset.String("cli-addr", "",
+		"serve put/get on this host:port (implies CLI; overrides the default port + 1000 from -cli)")
+
+	protocolFlag := dto.ProtocolTwoPhase.String()
+	flagset.StringVar(&protocolFlag, "protocol", dto.ProtocolTwoPhase.String(), "two-phase or three-phase")
+	flagset.StringVar(&protocolFlag, "committype", dto.ProtocolTwoPhase.String(), "deprecated alias for -protocol")
+
 	flagset.IntVar(&conf.VizPort, "viz-port", 0, "protocol visualization port (0 disables it)")
 	flagset.StringVar(&conf.DataDir, "data-dir", ".data", "persistent data root; keep the same path when restarting")
+
+	var cohorts string
+	var timeout string
+
+	switch role {
+	case roleCoordinator:
+		flagset.StringVar(&cohorts, "cohorts", "", "comma-separated cohort addresses (required)")
+	case roleCohort:
+		flagset.StringVar(&conf.Coordinator, "coordinator", "", "coordinator address (required)")
+		flagset.StringVar(&timeout, "timeout", "1s",
+			"3PC autocommit delay and in-doubt retry interval, e.g. 1s or 500ms (bare numbers mean milliseconds)")
+	}
 
 	if err := flagset.Parse(args); err != nil {
 		return nil, err //nolint:wrapcheck // flag already printed the problem
@@ -210,31 +232,40 @@ func parseNodeFlags(role string, args []string, output io.Writer) (*nodeConfig, 
 		return nil, fmt.Errorf("unexpected argument %q; node commands accept flags only", flagset.Arg(0))
 	}
 
-	for addr := range strings.SplitSeq(*cohorts, ",") {
+	for addr := range strings.SplitSeq(cohorts, ",") {
 		if addr = strings.TrimSpace(addr); addr != "" {
 			conf.Cohorts = append(conf.Cohorts, addr)
 		}
 	}
 
-	switch *commitType {
+	switch protocolFlag {
 	case dto.ProtocolTwoPhase.String():
 		conf.Protocol = dto.ProtocolTwoPhase
 	case dto.ProtocolThreePhase.String():
 		conf.Protocol = dto.ProtocolThreePhase
 	default:
-		return nil, fmt.Errorf("invalid -committype %q: use two-phase or three-phase", *commitType)
+		return nil, fmt.Errorf("invalid -protocol %q: use two-phase or three-phase", protocolFlag)
 	}
 
-	var err error
-	if conf.Timeout, err = parseTimeout(*timeout); err != nil {
+	if role == roleCohort {
+		var err error
+		if conf.Timeout, err = parseTimeout(timeout); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := conf.validate(); err != nil {
 		return nil, err
 	}
 
-	if err = conf.validate(); err != nil {
-		return nil, err
-	}
-
-	if *cli {
+	switch {
+	case *cliAddr != "":
+		if err := dto.Addr(*cliAddr).Validate(); err != nil {
+			return nil, fmt.Errorf("-cli-addr: %w", err)
+		}
+		conf.ClientAddr = *cliAddr
+	case *cli:
+		var err error
 		if conf.ClientAddr, err = clientAddr(conf.Addr); err != nil {
 			return nil, fmt.Errorf("-cli: %w", err)
 		}
@@ -249,15 +280,7 @@ func (conf *nodeConfig) validate() error {
 		if len(conf.Cohorts) == 0 {
 			return errors.New("coordinator requires -cohorts=host:port[,host:port]")
 		}
-
-		if conf.Coordinator != "" {
-			return errors.New("-coordinator is only valid for a cohort")
-		}
 	case roleCohort:
-		if len(conf.Cohorts) > 0 {
-			return errors.New("cohort cannot use -cohorts; use -coordinator=host:port")
-		}
-
 		if conf.Coordinator == "" {
 			return errors.New("cohort requires -coordinator=host:port")
 		}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/vadiminshakov/committer/v2/cmd/committer/internal/cliapi/pb"
 	"github.com/vadiminshakov/committer/v2/core/coordinator"
+	"github.com/vadiminshakov/committer/v2/io/store"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -80,7 +81,11 @@ func (s *Server) Get(_ context.Context, req *pb.GetRequest) (*pb.GetResponse, er
 
 	value, err := s.reader.Get(req.GetKey())
 	if err != nil {
-		return nil, fmt.Errorf("get key %q: %w", req.GetKey(), err)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, status.Error(codes.NotFound, "key not found")
+		}
+
+		return nil, status.Errorf(codes.Internal, "get key %q: %v", req.GetKey(), err)
 	}
 
 	return &pb.GetResponse{Value: value}, nil

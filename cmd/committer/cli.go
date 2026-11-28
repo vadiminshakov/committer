@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/vadiminshakov/committer/v2/cmd/committer/internal/cliapi"
@@ -30,6 +31,10 @@ const (
 // defaultCLITimeout bounds every CLI request unless -timeout overrides it.
 const defaultCLITimeout = 5 * time.Second
 
+// getRetryInterval is the initial backoff while waiting for a cohort to apply
+// a recently committed transaction.
+const getRetryInterval = 20 * time.Millisecond
+
 // defaultAddrs match the README example: put goes to the coordinator,
 // get to the cohort.
 var defaultAddrs = map[string]string{cmdPut: defaultCoordinatorAddr, cmdGet: defaultCohortAddr}
@@ -38,7 +43,7 @@ func runCLICommand(command string, args []string, stdout, stderr io.Writer) erro
 	flagset := flag.NewFlagSet("committer "+command, flag.ContinueOnError)
 	flagset.SetOutput(stderr)
 	addr := flagset.String("addr", defaultAddrs[command],
-		"-addr of the target node, started with -cli: a coordinator for put, a cohort for get")
+		"protocol -addr of the target node (started with -cli); put uses a coordinator, get a cohort; CLI port is that port + 1000")
 	timeout := flagset.Duration("timeout", defaultCLITimeout, "request deadline, e.g. 5s or 500ms")
 
 	flagset.Usage = func() {
@@ -76,7 +81,7 @@ func runCLICommand(command string, args []string, stdout, stderr io.Writer) erro
 
 	cli, err := cliapi.Dial(target)
 	if err != nil {
-		return fmt.Errorf("connect to %s: %w", target, err)
+		return fmt.Errorf("connect to %s (CLI for %s): %w", target, *addr, err)
 	}
 
 	defer func() {
@@ -126,9 +131,9 @@ func invokeCLIOperation(
 			return err
 		}
 
-		fmt.Fprintf(stdout, "COMMIT recorded for transaction %d; participants apply it asynchronously\n", height)
+		fmt.Fprintf(stdout, "OK (transaction %d)\n", height)
 	case cmdGet:
-		value, err := cli.Get(ctx, positional[0])
+		value, err := getWithRetry(ctx, cli, positional[0])
 		if err != nil {
 			return err
 		}
@@ -139,6 +144,51 @@ func invokeCLIOperation(
 	}
 
 	return nil
+}
+
+// getWithRetry waits for a cohort to apply a recently committed value.
+// put returns once the COMMIT decision is durable; cohorts apply it
+// asynchronously, so an immediate get may miss. Retrying NotFound within the
+// request deadline makes the demo happy path reliable.
+func getWithRetry(ctx context.Context, cli *cliapi.Client, key string) ([]byte, error) {
+	interval := getRetryInterval
+	var lastErr error
+
+	for {
+		value, err := cli.Get(ctx, key)
+		if err == nil {
+			return value, nil
+		}
+
+		lastErr = err
+		if !isMissingKey(err) {
+			return nil, err
+		}
+
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, fmt.Errorf("%w; key may still be applying on the cohort — retry get", lastErr)
+			}
+
+			return nil, fmt.Errorf("%w: %w", lastErr, ctx.Err())
+		case <-timer.C:
+		}
+
+		if interval < 200*time.Millisecond {
+			interval *= 2
+		}
+	}
+}
+
+func isMissingKey(err error) bool {
+	if status.Code(err) == codes.NotFound {
+		return true
+	}
+
+	return strings.Contains(cliErrorMessage(err), "key not found")
 }
 
 // hintForCLIError suggests likely causes for common CLI failures.
@@ -152,12 +202,16 @@ func hintForCLIError(command string, err error) string {
 
 	switch code {
 	case codes.Unavailable:
-		hint = "; check that the node is running with -cli and --addr matches its -addr"
+		hint = "; check that the node is running with -cli and -addr matches its protocol -addr (CLI listens on that port + 1000)"
 	case codes.DeadlineExceeded:
-		hint = "; check node connectivity or increase --timeout"
+		hint = "; check node connectivity or increase -timeout"
+	case codes.NotFound:
+		if command == cmdGet {
+			hint = "; the key is missing, or the cohort has not applied it yet — retry get"
+		}
 	case codes.FailedPrecondition:
 		if command == cmdPut {
-			hint = "; check the coordinator address and its participants"
+			hint = "; check the coordinator address and its cohorts"
 		}
 	default:
 		// No hint for other codes.

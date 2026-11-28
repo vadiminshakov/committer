@@ -283,12 +283,12 @@ button:focus-visible, select:focus-visible, input:focus-visible {
       <h2><span class="dot" id="status-dot"></span> Committer</h2>
       <div id="phases">
         <span class="phase-pill" id="phase-propose">PROPOSE</span>
-        <span class="phase-arrow" id="precommit-arrow">→</span>
-        <span class="phase-pill" id="phase-precommit">PRECOMMIT</span>
+        <span class="phase-arrow" id="precommit-arrow" hidden>→</span>
+        <span class="phase-pill" id="phase-precommit" hidden>PRECOMMIT</span>
         <span class="phase-arrow">→</span>
         <span class="phase-pill" id="phase-commit">COMMIT</span>
       </div>
-      <div class="stat"><span>Height</span><span id="info-height">—</span></div>
+      <div class="stat"><span>Transaction</span><span id="info-height">—</span></div>
       <div class="stat"><span>Key</span><span id="info-key">—</span></div>
       <div class="stat"><span>Cohorts</span><span id="info-cohorts">0</span></div>
       <div class="stat"><span>Events</span><span id="info-events">0</span></div>
@@ -296,9 +296,9 @@ button:focus-visible, select:focus-visible, input:focus-visible {
     <div id="empty-state" hidden>
       <h3>Waiting for your first transaction</h3>
       <p>Write through the coordinator to see the protocol in action. Live follows new events automatically.</p>
-      <p class="command-label">Local CLI (coordinator started with <code style="display:inline">-cli</code>):</p>
+      <p class="command-label">Local CLI (demo, or a coordinator started with <code style="display:inline">-cli</code>):</p>
       <code id="first-command">./bin/committer put greeting hello</code>
-      <p class="command-label">Docker Compose demo:</p>
+      <p class="command-label">Docker Compose:</p>
       <code>docker compose exec coordinator committer put greeting hello</code>
     </div>
     <div id="controls">
@@ -312,7 +312,7 @@ button:focus-visible, select:focus-visible, input:focus-visible {
         <span id="playback-state" role="status">Connecting…</span>
       </div>
       <div id="connection-status" role="status" hidden></div>
-      <div class="control-row">
+      <div class="control-row" id="replay-controls" hidden>
         <button id="btn-play" disabled>▶ Play</button>
         <button id="btn-step" disabled>Next step →</button>
         <button id="btn-reset" disabled>↺ Restart</button>
@@ -714,6 +714,7 @@ function updateProgress() {
   const replay = mode === 'replay';
   liveButton.setAttribute('aria-pressed', String(!replay));
   replayButton.setAttribute('aria-pressed', String(replay));
+  document.getElementById('replay-controls').hidden = !replay;
   playButton.textContent = replay && playing ? '⏸ Pause' : '▶ Play';
   playButton.disabled = !replay || events.length === 0;
   stepButton.disabled = !replay || currentIndex >= events.length;

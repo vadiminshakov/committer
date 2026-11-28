@@ -9,49 +9,75 @@
 
 # Committer
 
-Go implementation of **Two-Phase Commit (2PC)** and **Three-Phase Commit (3PC)** protocols for distributed systems.
+Go implementation of **Two-Phase Commit (2PC)** and **Three-Phase Commit (3PC)** for distributed systems.
 
 Use it in two ways:
 
-- **As a library.** Make one change commit atomically across several services:
-  each service plugs its own storage into the protocol as a `Resource`.
-- **As a demo cluster.** The `committer` binary runs a replicated key/value
-  store with a protocol visualization, useful for learning how 2PC and 3PC behave.
+- **As a demo cluster.** Run a replicated key/value store with a protocol visualization — useful for learning how 2PC (and optionally 3PC) behave.
+- **As a library.** Make one change commit atomically across several services: each service plugs its own storage into the protocol as a `Resource`.
 
-## Architecture
+## Quick start (about 60 seconds)
 
-```text
-           your code
-              │ coord.Commit(key, value)
-              ▼
-        ┌─────────────┐
-        │ coordinator │── WAL
-        └─────────────┘
-          │ gRPC    │
-          ▼         ▼
-     ┌────────┐ ┌────────┐
-     │ cohort │ │ cohort │── WAL
-     └────────┘ └────────┘
-          │         │
-          ▼         ▼
-      Resource   Resource      your storage
+Both options below use **two-phase commit** to write and read `greeting=hello`.
+
+```bash
+git clone https://github.com/vadiminshakov/committer.git
+cd committer
 ```
 
-- **Coordinator** assigns each transaction a height, collects votes from every
-  cohort and decides COMMIT or ABORT. A transaction commits only if all cohorts
-  vote YES.
-- **Cohort** (participant) runs the protocol on one node. It does not store
-  your data: it calls your `Resource` to vote on, apply or discard each transaction.
-- **Resource** is your storage behind a three-method interface
-  (`Prepare`/`Commit`/`Abort`), described [below](#resource).
-- **WAL.** Every node logs each protocol step before acting on it. After a crash
-  the coordinator finishes the interrupted transaction and redelivers undelivered
-  decisions; a cohort repeats its last decision on the resource. An in-doubt
-  cohort asks the coordinator for the outcome.
+### Option A — Docker Compose
 
-Nodes communicate over gRPC. The `committer` binary is the same library with a
-Badger key/value store plugged in as each cohort's resource, plus a small
-CLI API for its `put` and `get` commands.
+Requires Docker with Compose:
+
+```bash
+docker compose up --build --wait
+docker compose exec coordinator committer put greeting hello
+docker compose exec cohort committer get greeting
+```
+
+Open the [protocol visualization](http://localhost:8080). Compose enables the CLI on the coordinator (published at `localhost:4000`) and starts one coordinator plus two cohorts (`cohort`, `cohort2`). Ports 4000 and 8080 must be free.
+
+Stop with `docker compose down`. Named volumes keep WAL/DB state; `docker compose down --volumes` deletes them.
+
+### Option B — Local one-command demo
+
+Requires **Go 1.25+**, free ports 3000, 3001, 4000, 4001 and 8080:
+
+```bash
+make build
+./bin/committer demo
+```
+
+In another terminal:
+
+```bash
+./bin/committer put greeting hello
+./bin/committer get greeting
+```
+
+Open [localhost:8080](http://localhost:8080). `demo` starts a coordinator and one cohort with the CLI and visualization enabled. Press Ctrl+C in the demo terminal to stop.
+
+`put` records a durable COMMIT decision; cohorts apply it asynchronously. The `get` command retries briefly so a read right after `put` usually succeeds.
+
+### Client commands
+
+`--addr` / `-addr` is the node's protocol `-addr`. `put` goes to a coordinator (default `localhost:3000`) and `get` to a cohort (default `localhost:3001`). The CLI dials that address's **port + 1000** (printed when a node starts with `-cli`).
+
+```bash
+./bin/committer put greeting hello
+./bin/committer get greeting
+./bin/committer put -timeout 10s greeting "hello world"
+```
+
+Flags must precede key/value arguments. Run `./bin/committer --help` or `./bin/committer put -h` for details.
+
+Install the binary: `go install github.com/vadiminshakov/committer/v2/cmd/committer@latest`.
+
+### Protocol visualization
+
+The web UI animates protocol messages and shows an event log. It opens in **Live** (follows new events). Choose **Replay** to step through a snapshot with Play / Next step / speed controls.
+
+An empty cluster shows the command for your first write. Select a transaction by number, or **All transactions** in Replay.
 
 ## Use as a library
 
@@ -59,12 +85,10 @@ CLI API for its `put` and `get` commands.
 go get github.com/vadiminshakov/committer/v2
 ```
 
-Start one coordinator and a cohort next to each piece of state that must change
-atomically (packages `github.com/vadiminshakov/committer/v2/core/cohort` and
-`github.com/vadiminshakov/committer/v2/core/coordinator`):
+Start one coordinator and a cohort next to each piece of state that must change atomically (`github.com/vadiminshakov/committer/v2/core/cohort` and `…/core/coordinator`):
 
 ```go
-participant, err := cohort.Start(ctx, cohort.Config{
+cohortNode, err := cohort.Start(ctx, cohort.Config{
     Addr:        "localhost:3001",
     Coordinator: "localhost:3000",
     DataDir:     ".data/orders", // WAL; reuse it across restarts
@@ -72,7 +96,7 @@ participant, err := cohort.Start(ctx, cohort.Config{
 if err != nil {
     return err
 }
-defer participant.Close()
+defer cohortNode.Close()
 
 coord, err := coordinator.Start(coordinator.Config{
     Addr:    "localhost:3000",
@@ -98,13 +122,43 @@ case err != nil:
 }
 ```
 
-`Commit` returns once the COMMIT decision is durable; participants apply it in
-the background and keep retrying until they succeed.
+`Commit` returns once the COMMIT decision is durable; cohorts apply it in the background and keep retrying until they succeed.
+
+**Try the full example first:** [examples/transfer](examples/transfer/main.go) moves money between two banks, each with its own `Resource`. Run it with:
+
+```bash
+go run ./examples/transfer
+```
+
+### Architecture
+
+```text
+           your code
+              │ coord.Commit(key, value)
+              ▼
+        ┌─────────────┐
+        │ coordinator │── WAL
+        └─────────────┘
+          │ gRPC    │
+          ▼         ▼
+     ┌────────┐ ┌────────┐
+     │ cohort │ │ cohort │── WAL
+     └────────┘ └────────┘
+          │         │
+          ▼         ▼
+      Resource   Resource      your storage
+```
+
+- **Coordinator** assigns each transaction a height (sequence id), collects votes from every cohort, and decides COMMIT or ABORT. A transaction commits only if all cohorts vote YES.
+- **Cohort** runs the protocol on one node. It does not store your data: it calls your `Resource` to vote on, apply, or discard each transaction.
+- **Resource** is your storage behind `Prepare` / `Commit` / `Abort` (below).
+- **WAL.** Every node logs each protocol step before acting. After a crash the coordinator finishes the interrupted transaction; a cohort repeats its last decision. An in-doubt cohort asks the coordinator for the outcome.
+
+Nodes communicate over gRPC. The `committer` binary is the same library with a Badger key/value store plugged in as each cohort's resource, plus a small CLI API for `put` and `get`.
 
 ### Resource
 
-At each protocol step the cohort calls the `cohort.Resource` you pass to
-`cohort.Start`:
+At each protocol step the cohort calls the `cohort.Resource` you pass to `cohort.Start`:
 
 ```go
 type Resource interface {
@@ -119,176 +173,53 @@ type Resource interface {
 }
 ```
 
-`dto.Tx` (package `github.com/vadiminshakov/committer/v2/core/dto`) carries the
-coordinator-assigned `Height` (the transaction's ID) and the `Key`/`Value`
-payload passed to `coord.Commit`; their meaning is up to your resource.
+`dto.Tx` carries the coordinator-assigned `Height` (the transaction's id) and the `Key`/`Value` payload from `coord.Commit`; their meaning is up to your resource.
 
-**What the participant guarantees your resource:** calls arrive one at a time,
-in height order. After a restart the participant repeats the last COMMIT or
-ABORT. It also calls `Abort` for the next height: the participant records its
-vote in the WAL only after `Prepare` returns, so a crash in between may leave a
-reservation it cannot see. That vote never reached the coordinator, so aborting
-is safe. A failed `Commit` or `Abort` is retried.
+**What the cohort guarantees your resource:** calls arrive one at a time, in height order. After a restart the cohort repeats the last COMMIT or ABORT. It also calls `Abort` for the next height: the cohort records its vote in the WAL only after `Prepare` returns, so a crash in between may leave a reservation it cannot see. That vote never reached the coordinator, so aborting is safe. A failed `Commit` or `Abort` is retried.
 
-Finish transactions and Resource calls before closing a cohort. `Close()`
-cancels background work and closes the node without waiting for in-flight
-Resource calls. If a transaction is interrupted, restart with the same WAL
-and resource data to recover it.
+Finish transactions and Resource calls before closing a cohort. `Close()` cancels background work without waiting for in-flight Resource calls. If a transaction is interrupted, restart with the same WAL and resource data to recover it.
 
-[examples/transfer](examples/transfer/main.go) moves money between two banks,
-each with its own resource; run it with `go run ./examples/transfer`.
-
-## Quick start: demo cluster
-
-Start a demo cluster with Docker Compose or run the nodes directly. Both setups
-use 2PC to write and read `greeting=hello`.
-
-```bash
-git clone https://github.com/vadiminshakov/committer.git
-cd committer
-```
-
-### Run with Docker Compose
-
-Requires Docker with Compose:
-
-```bash
-docker compose up --build --wait
-docker compose exec coordinator committer put greeting hello
-docker compose exec cohort committer get greeting
-docker compose exec cohort2 committer get greeting
-```
-
-The cluster runs one coordinator and two participants (`cohort` and `cohort2`),
-so `put` commits across both and `get` prints `hello` from either one of them.
-
-`put` records the COMMIT decision; participants apply it asynchronously.
-
-Open [the protocol visualization](http://localhost:8080), described
-[below](#protocol-visualization). The coordinator's CLI port is published at
-`localhost:4000`, so a local `./bin/committer put greeting hello` also works;
-the participants are reachable only inside the Compose network. The coordinator
-starts after both participant containers. Ports 4000 and 8080 must be available.
-
-Use `docker compose logs -f` to see node logs and `docker compose down` to stop
-the nodes. Named volumes preserve their databases and WAL across restarts;
-`docker compose down --volumes` deletes them.
-
-### Run locally with the CLI
-
-Requires **Go 1.25 or newer**, `make`, and free ports 3000, 3001, 4000, 4001 and 8080.
-Run commands from the repository root.
+## Advanced: run nodes yourself
 
 ```bash
 make build
 
-# Terminal 1: participant
+# Terminal 1: cohort (pass -cli to serve get)
 ./bin/committer cohort -coordinator localhost:3000 -cli
 
-# Terminal 2: coordinator
+# Terminal 2: coordinator (pass -cli to serve put; -viz-port for the UI)
 ./bin/committer coordinator -cohorts localhost:3001 -cli -viz-port 8080
 
-# Terminal 3: CLI
+# Terminal 3
 ./bin/committer put greeting hello
 ./bin/committer get greeting
 ```
 
-`put` confirms a durable COMMIT decision before all participants necessarily
-apply it. An immediate `get` may return the previous value or "key not found";
-retry the read after the participant catches up.
-
-### Client commands
-
-`--addr` is the node's `-addr`. `put` goes to a coordinator (default
-`localhost:3000`) and `get` to a cohort (default `localhost:3001`), so `--addr`
-can be omitted here. The nodes must run with `-cli`; see
-[Node configuration](#node-configuration).
-
-Put CLI flags **before** key/value arguments.
-Quote values containing spaces: `./bin/committer put greeting "hello world"`.
-Requests have a 5-second deadline, configurable with `--timeout 10s`.
-
-`get` reads the target cohort's committed data. A timeout or lost connection
-during `put` does not by itself establish whether the transaction committed.
-
-For 3PC, pass `-committype three-phase` to **both** nodes.
-Run `./bin/committer --help` or `./bin/committer coordinator -h` for help.
-To install the binary: `go install github.com/vadiminshakov/committer/v2/cmd/committer@latest`.
+Node commands do **not** enable the CLI by default — use `-cli` (or `-cli-addr host:port`). `demo` and Docker Compose turn it on for you.
 
 ### Node configuration
 
-Node commands accept these flags:
+| Flag | Who | Description | Default |
+|------|-----|-------------|---------|
+| `addr` | both | Protocol listen address, `host:port` | coordinator: `localhost:3000`; cohort: `localhost:3001` |
+| `cli` | both | Serve `put` (coordinator) or `get` (cohort) on the protocol port + 1000 | off |
+| `cli-addr` | both | Serve put/get on this address (overrides the port + 1000 default) | empty |
+| `coordinator` | cohort | Coordinator address | required |
+| `cohorts` | coordinator | Comma-separated cohort addresses | required |
+| `protocol` | both | `two-phase` or `three-phase` (`-committype` is a deprecated alias) | `two-phase` |
+| `timeout` | cohort | 3PC autocommit delay and in-doubt retry interval | `1s` |
+| `data-dir` | both | Root for the WAL and a cohort's database | `.data` |
+| `viz-port` | both | Protocol visualization HTTP port; 0 disables it | `0` |
 
-| Flag | Description | Default |
-|------|-------------|---------|
-| `addr` | Node listen address for protocol traffic, `host:port` | coordinator: `localhost:3000`; cohort: `localhost:3001` |
-| `cli` | Serve `put` (coordinator) or `get` (cohort) on the `addr` port + 1000 | off |
-| `coordinator` | Coordinator address; required by the `cohort` command | empty |
-| `cohorts` | Comma-separated participant addresses; required by `coordinator` | empty |
-| `committype` | `two-phase` or `three-phase` | `two-phase` |
-| `timeout` | Cohort only: 3PC autocommit delay and in-doubt retry interval, e.g. `1s` or `500ms`; bare numbers mean milliseconds | `1s` |
-| `data-dir` | Root for the WAL and a cohort's database | `.data` |
-| `viz-port` | Protocol visualization HTTP port; 0 disables it | `0` |
+### Three-phase commit
 
-## Protocol visualization
+For 3PC, pass `-protocol three-phase` to **every** node (coordinator and all cohorts). Quick start paths stay on 2PC on purpose.
 
-The optional web UI animates protocol messages and shows an event log, transaction
-height, key and participants. It is a protocol demonstration, not a metrics or
-health dashboard.
+## How 2PC and 3PC work (short)
 
-Both quick-start options enable it at [localhost:8080](http://localhost:8080).
-The page opens in **Live**, showing recorded events and following new ones
-automatically. An empty cluster shows commands for making your first write.
+**2PC.** The coordinator proposes a transaction; every cohort votes YES or NO. If all vote YES, the coordinator commits; otherwise it aborts. Cohorts then apply that decision to their `Resource`.
 
-Select a transaction by height, or choose **Replay** for all
-recorded events. Replay starts paused: advance one event with **Next step**,
-animate with **Play/Pause** and the speed control, seek with the event slider,
-or **Restart** from the beginning. The replay is a snapshot; click **Live** to
-catch up, or **Replay** again to refresh it.
-
-For other setups, enable it on a node with `-viz-port 8080`, using a different
-port for each node's visualization.
-
-## **Atomic Commit Protocols**
-
-### **Two-Phase Commit (2PC)**
-
-The Two-Phase Commit protocol ensures atomicity in distributed transactions through two distinct phases:
-
-#### **Phase 1: Voting Phase (Propose)**
-1. **Coordinator** sends a `PROPOSE` request to all cohorts with transaction data
-2. Each **Cohort** validates the transaction locally and responds:
-   - `ACK` (Yes) - if ready to commit
-   - `NACK` (No) - if unable to commit
-3. **Coordinator** waits for all responses
-
-#### **Phase 2: Commit Phase**
-1. If **all cohorts** voted `ACK`:
-   - **Coordinator** sends `COMMIT` to all cohorts
-   - Each **Cohort** commits the transaction and responds with `ACK`
-2. If **any cohort** voted `NACK`:
-   - **Coordinator** sends `ABORT` to all cohorts
-   - Each **Cohort** aborts the transaction
-
-### **Three-Phase Commit (3PC)**
-
-The Three-Phase Commit protocol extends 2PC with an additional phase to reduce blocking scenarios:
-
-#### **Phase 1: Voting Phase (Propose)**
-1. **Coordinator** sends `PROPOSE` request to all cohorts
-2. **Cohorts** respond with `ACK`/`NACK` (same as 2PC)
-
-#### **Phase 2: Preparation Phase (Precommit)**
-1. If all cohorts voted `ACK`:
-   - **Coordinator** sends `PRECOMMIT` to all cohorts
-   - **Cohorts** acknowledge they're prepared to commit
-   - **Timeout mechanism**: If cohort doesn't receive `COMMIT` within timeout, it auto-commits
-2. If any cohort voted `NACK`:
-   - **Coordinator** sends `ABORT` to all cohorts
-
-#### **Phase 3: Commit Phase**
-1. **Coordinator** sends `COMMIT` to all cohorts
-2. **Cohorts** perform the actual commit operation
+**3PC.** Adds a precommit step between voting and commit so a cohort that timed out after precommit can auto-commit instead of blocking forever. Use it when you need that trade-off; see `-protocol three-phase` under [Advanced](#advanced-run-nodes-yourself).
 
 ## Contributions
 

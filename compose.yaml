@@ -1,5 +1,6 @@
-# Both participants run the same command and differ only in their service
-# name, which is the address the coordinator dials them at.
+# Both cohorts run the same command and differ only in their service name,
+# which is the address the coordinator dials them at. Compose enables -cli
+# (and viz on the coordinator); the binary leaves -cli off by default.
 x-cohort: &cohort
   build: .
   image: committer:local
