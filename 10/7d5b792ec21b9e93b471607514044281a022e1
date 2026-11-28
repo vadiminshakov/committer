@@ -1,0 +1,42 @@
+cmd/committer/node.go
+  s_e8077d2532620e::t_1f842df6d6cbe5 94-100,204-211,215-226,235,241,247,250-254,257,261-268
+cmd/committer/internal/viz/static/index.html
+  s_e8077d2532620e::t_59a67ea4757ccb 286-287
+  s_e8077d2532620e::t_6addb1c015ed25 291,299,301,315
+  s_e8077d2532620e::t_c23d4db82c43f8 717
+compose.yaml
+  s_e8077d2532620e::t_1fd05efd60322b 1-3
+cmd/committer/cli_test.go
+  s_e8077d2532620e::t_9128399846ff3b 1-5,7-15,17-18,23,27,30,33-34,39,43,46,50-66,68-70,83-104,106-107,111,114-115
+  s_e8077d2532620e::t_5914dc3b7ac350 6,16,19-22,24-26,28-29,31-32,35-38,40-42,44-45,47-49,67,71-82,105,108-110,112-113
+cmd/committer/main.go
+  s_e8077d2532620e::t_bf18487ad92a0e 6-9,26-28,34-35,37,57-58
+cmd/committer/demo.go
+  s_e8077d2532620e::t_4763a52c3f211d 74
+  s_e8077d2532620e::t_97b5fcbf595b67 1-73,75-110
+cmd/committer/cli.go
+  s_e8077d2532620e::t_fd6bc052976d60 9,164,186-188,191
+  s_e8077d2532620e::t_c1baf631b500d3 34-37,46,84,134,136,149-163,165-184,189-190,192-193,205,207-211,214
+  s_e8077d2532620e::t_8a5255782130c6 185
+cmd/committer/internal/cliapi/server.go
+  s_e8077d2532620e::t_10afca8fcd3667 84-88
+  s_e8077d2532620e::t_e41e2f8273c9ad 15
+README.md
+  s_e8077d2532620e::t_fc770ae3b1a457 12,16-17,19,21-25,28-80,88,91,99,125-157,161,176,178,180,182,187,190,193,198,200,202-212,214,216,218,220,222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "107d5b792ec21b9e93b471607514044281a022e1",
+  "prompts": {},
+  "sessions": {
+    "s_e8077d2532620e": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "bc-05455522-25ce-5883-a34f-66b820a125c7",
+        "model": "default"
+      },
+      "human_author": "Vadim Inshakov <vadiminshakov@gmail.com>"
+    }
+  }
+}
