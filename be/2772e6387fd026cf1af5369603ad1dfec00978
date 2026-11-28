@@ -1,0 +1,18 @@
+cmd/committer/cli.go
+  h_786988a78af769 42-46,48-51,54,58,65,72,75-77,80,88-128,204,215,222
+cmd/committer/demo.go
+  h_786988a78af769 53-83,104,106,109,111,114,117-127
+cmd/committer/node.go
+  h_786988a78af769 241-255,268,274,279,283-285,288-289,292,298
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be2772e6387fd026cf1af5369603ad1dfec00978",
+  "prompts": {},
+  "humans": {
+    "h_786988a78af769": {
+      "author": "Vadim Inshakov <vadiminshakov@gmail.com>"
+    }
+  }
+}
