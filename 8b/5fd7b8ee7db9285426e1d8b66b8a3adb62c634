@@ -1,0 +1,14 @@
+cmd/committer/cli.go
+  h_786988a78af769 151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8b5fd7b8ee7db9285426e1d8b66b8a3adb62c634",
+  "prompts": {},
+  "humans": {
+    "h_786988a78af769": {
+      "author": "Vadim Inshakov <vadiminshakov@gmail.com>"
+    }
+  }
+}
