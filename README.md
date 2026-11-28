@@ -215,11 +215,46 @@ Node commands do **not** enable the CLI by default — use `-cli` (or `-cli-addr
 
 For 3PC, pass `-protocol three-phase` to **every** node (coordinator and all cohorts). Quick start paths stay on 2PC on purpose.
 
-## How 2PC and 3PC work (short)
+## **Atomic Commit Protocols**
 
-**2PC.** The coordinator proposes a transaction; every cohort votes YES or NO. If all vote YES, the coordinator commits; otherwise it aborts. Cohorts then apply that decision to their `Resource`.
+### **Two-Phase Commit (2PC)**
 
-**3PC.** Adds a precommit step between voting and commit so a cohort that timed out after precommit can auto-commit instead of blocking forever. Use it when you need that trade-off; see `-protocol three-phase` under [Advanced](#advanced-run-nodes-yourself).
+The Two-Phase Commit protocol ensures atomicity in distributed transactions through two distinct phases:
+
+#### **Phase 1: Voting Phase (Propose)**
+1. **Coordinator** sends a `PROPOSE` request to all cohorts with transaction data
+2. Each **Cohort** validates the transaction locally and responds:
+   - `ACK` (Yes) - if ready to commit
+   - `NACK` (No) - if unable to commit
+3. **Coordinator** waits for all responses
+
+#### **Phase 2: Commit Phase**
+1. If **all cohorts** voted `ACK`:
+   - **Coordinator** sends `COMMIT` to all cohorts
+   - Each **Cohort** commits the transaction and responds with `ACK`
+2. If **any cohort** voted `NACK`:
+   - **Coordinator** sends `ABORT` to all cohorts
+   - Each **Cohort** aborts the transaction
+
+### **Three-Phase Commit (3PC)**
+
+The Three-Phase Commit protocol extends 2PC with an additional phase to reduce blocking scenarios:
+
+#### **Phase 1: Voting Phase (Propose)**
+1. **Coordinator** sends `PROPOSE` request to all cohorts
+2. **Cohorts** respond with `ACK`/`NACK` (same as 2PC)
+
+#### **Phase 2: Preparation Phase (Precommit)**
+1. If all cohorts voted `ACK`:
+   - **Coordinator** sends `PRECOMMIT` to all cohorts
+   - **Cohorts** acknowledge they're prepared to commit
+   - **Timeout mechanism**: If cohort doesn't receive `COMMIT` within timeout, it auto-commits
+2. If any cohort voted `NACK`:
+   - **Coordinator** sends `ABORT` to all cohorts
+
+#### **Phase 3: Commit Phase**
+1. **Coordinator** sends `COMMIT` to all cohorts
+2. **Cohorts** perform the actual commit operation
 
 ## Contributions
 
