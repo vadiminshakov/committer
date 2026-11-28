@@ -39,14 +39,63 @@ const getRetryInterval = 20 * time.Millisecond
 // get to the cohort.
 var defaultAddrs = map[string]string{cmdPut: defaultCoordinatorAddr, cmdGet: defaultCohortAddr}
 
+type cliFlags struct {
+	addr    string
+	cliAddr string
+	timeout time.Duration
+}
+
 func runCLICommand(command string, args []string, stdout, stderr io.Writer) error {
+	flags, positional, err := parseCLIFlags(command, args, stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	target, err := cliTarget(flags.addr, flags.cliAddr)
+	if err != nil {
+		return err
+	}
+
+	cli, err := cliapi.Dial(target)
+	if err != nil {
+		return fmt.Errorf("connect to %s (CLI for %s): %w", target, flags.addr, err)
+	}
+
+	defer func() {
+		_ = cli.Close()
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), flags.timeout)
+	defer cancel()
+
+	displayAddr := flags.addr
+	if flags.cliAddr != "" {
+		displayAddr = flags.cliAddr
+	}
+
+	if err := invokeCLIOperation(cli, command, positional, stdout, ctx); err != nil {
+		return fmt.Errorf("%s at %s failed: %s%s",
+			command, displayAddr, cliErrorMessage(err), hintForCLIError(command, err))
+	}
+
+	return nil
+}
+
+// parseCLIFlags parses the flags and positional arguments of a CLI subcommand.
+func parseCLIFlags(command string, args []string, stderr io.Writer) (*cliFlags, []string, error) {
 	flagset := flag.NewFlagSet("committer "+command, flag.ContinueOnError)
 	flagset.SetOutput(stderr)
-	addr := flagset.String("addr", defaultAddrs[command],
+
+	flags := &cliFlags{}
+	flagset.StringVar(&flags.addr, "addr", defaultAddrs[command],
 		"protocol -addr of the node; the CLI dials its port + 1000 (put: a coordinator, get: a cohort)")
-	cliAddr := flagset.String("cli-addr", "",
+	flagset.StringVar(&flags.cliAddr, "cli-addr", "",
 		"client API address of the node; overrides the default -addr port + 1000")
-	timeout := flagset.Duration("timeout", defaultCLITimeout, "request deadline, e.g. 5s or 500ms")
+	flagset.DurationVar(&flags.timeout, "timeout", defaultCLITimeout, "request deadline, e.g. 5s or 500ms")
 
 	flagset.Usage = func() {
 		suffix := map[string]string{cmdPut: "KEY VALUE", cmdGet: "KEY"}[command]
@@ -55,53 +104,26 @@ func runCLICommand(command string, args []string, stdout, stderr io.Writer) erro
 	}
 	if err := flagset.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return nil
+			return nil, nil, err //nolint:wrapcheck // sentinel handled by the caller
 		}
 
-		return fmt.Errorf("parse flags: %w", err)
+		return nil, nil, fmt.Errorf("parse flags: %w", err)
 	}
 
 	expected := map[string]int{cmdPut: putArgCount, cmdGet: getArgCount}[command]
 	if err := checkArgCount(flagset, command, expected); err != nil {
-		return err
+		return nil, nil, err
 	}
 
-	target, err := cliTarget(*addr, *cliAddr)
-	if err != nil {
-		return err
-	}
-
-	if *timeout <= 0 {
-		return errors.New("-timeout must be positive")
+	if flags.timeout <= 0 {
+		return nil, nil, errors.New("-timeout must be positive")
 	}
 
 	if flagset.Arg(0) == "" {
-		return errors.New("key must not be empty")
+		return nil, nil, errors.New("key must not be empty")
 	}
 
-	cli, err := cliapi.Dial(target)
-	if err != nil {
-		return fmt.Errorf("connect to %s (CLI for %s): %w", target, *addr, err)
-	}
-
-	defer func() {
-		_ = cli.Close()
-	}()
-
-	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
-	defer cancel()
-
-	displayAddr := *addr
-	if *cliAddr != "" {
-		displayAddr = *cliAddr
-	}
-
-	if err := invokeCLIOperation(cli, command, flagset.Args(), stdout, ctx); err != nil {
-		return fmt.Errorf("%s at %s failed: %s%s",
-			command, displayAddr, cliErrorMessage(err), hintForCLIError(command, err))
-	}
-
-	return nil
+	return flags, flagset.Args(), nil
 }
 
 func checkArgCount(flagset *flag.FlagSet, command string, expected int) error {
@@ -119,7 +141,6 @@ func checkArgCount(flagset *flag.FlagSet, command string, expected int) error {
 
 	return errors.New(msg)
 }
-
 
 func cliTarget(addr, cliAddr string) (string, error) {
 	if cliAddr != "" {
@@ -180,6 +201,7 @@ func invokeCLIOperation(
 // asynchronously, so an immediate get may miss.
 func getWithRetry(ctx context.Context, cli *cliapi.Client, key string) ([]byte, error) {
 	interval := getRetryInterval
+
 	var lastErr error
 
 	for {
@@ -190,13 +212,14 @@ func getWithRetry(ctx context.Context, cli *cliapi.Client, key string) ([]byte, 
 
 		lastErr = err
 		if !isMissingKey(err) {
-			return nil, err
+			return nil, fmt.Errorf("get %q: %w", key, err)
 		}
 
 		timer := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
+
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				return nil, fmt.Errorf("%w; key may still be applying on the cohort — retry get", lastErr)
 			}

@@ -50,7 +50,37 @@ func runDemo(stdout, stderr io.Writer) error {
 		CommitType: dto.ProtocolTwoPhase.String(),
 	}, demoVizPort).Start()
 
-	var emitter events.Emitter = collector
+	stopCohort, stopCoord, err := startDemoNodes(dataDir, collector)
+	if err != nil {
+		_ = os.RemoveAll(dataDir)
+
+		return err
+	}
+
+	printDemoReady(stdout, coordCLI, cohortCLI)
+
+	signals := make(chan os.Signal, 1)
+
+	signal.Notify(signals, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
+	defer signal.Stop(signals)
+
+	<-signals
+
+	return errors.Join(stopCoord(), stopCohort(), os.RemoveAll(dataDir))
+}
+
+// startDemoNodes starts the demo cohort and coordinator. On failure it stops
+// whatever already started and reports the error.
+func startDemoNodes(dataDir string, emitter events.Emitter) (stopCohort, stopCoord func() error, err error) {
+	cohortCLI, err := clientAddr(demoCohortAddr)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	coordCLI, err := clientAddr(demoCoordinatorAddr)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	cohortConf := &nodeConfig{
 		Role:        roleCohort,
@@ -71,40 +101,28 @@ func runDemo(stdout, stderr io.Writer) error {
 		VizPort:    demoVizPort,
 	}
 
-	stopCohort, err := startNode(context.Background(), cohortConf, events.NoopEmitter{})
+	stopCohort, err = startNode(context.Background(), cohortConf, events.NoopEmitter{})
 	if err != nil {
-		_ = os.RemoveAll(dataDir)
-
-		return fmt.Errorf("start cohort: %w", err)
+		return nil, nil, fmt.Errorf("start cohort: %w", err)
 	}
 
-	stopCoord, err := startNode(context.Background(), coordConf, emitter)
+	stopCoord, err = startNode(context.Background(), coordConf, emitter)
 	if err != nil {
-		_ = errors.Join(stopCohort(), os.RemoveAll(dataDir))
-
-		return fmt.Errorf("start coordinator: %w", err)
+		return nil, nil, errors.Join(fmt.Errorf("start coordinator: %w", err), stopCohort())
 	}
 
-	printDemoReady(stdout, coordCLI, cohortCLI)
-
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
-	defer signal.Stop(signals)
-
-	<-signals
-
-	return errors.Join(stopCoord(), stopCohort(), os.RemoveAll(dataDir))
+	return stopCohort, stopCoord, nil
 }
 
-func printDemoReady(w io.Writer, coordCLI, cohortCLI string) {
-	fmt.Fprintln(w, "Demo cluster is ready (two-phase commit).")
-	fmt.Fprintf(w, "  Coordinator: %s  (CLI %s)\n", demoCoordinatorAddr, coordCLI)
-	fmt.Fprintf(w, "  Cohort:      %s  (CLI %s)\n", demoCohortAddr, cohortCLI)
-	fmt.Fprintf(w, "  Visualization: http://localhost:%d\n", demoVizPort)
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Try:")
-	fmt.Fprintln(w, "  committer put greeting hello")
-	fmt.Fprintln(w, "  committer get greeting")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "Press Ctrl+C to stop.")
+func printDemoReady(out io.Writer, coordCLI, cohortCLI string) {
+	fmt.Fprintln(out, "Demo cluster is ready (two-phase commit).")
+	fmt.Fprintf(out, "  Coordinator: %s  (CLI %s)\n", demoCoordinatorAddr, coordCLI)
+	fmt.Fprintf(out, "  Cohort:      %s  (CLI %s)\n", demoCohortAddr, cohortCLI)
+	fmt.Fprintf(out, "  Visualization: http://localhost:%d\n", demoVizPort)
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, "Try:")
+	fmt.Fprintln(out, "  committer put greeting hello")
+	fmt.Fprintln(out, "  committer get greeting")
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, "Press Ctrl+C to stop.")
 }

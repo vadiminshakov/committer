@@ -238,6 +238,21 @@ func parseNodeFlags(role string, args []string, output io.Writer) (*nodeConfig, 
 		return nil, fmt.Errorf("unexpected argument %q; node commands accept flags only", flagset.Arg(0))
 	}
 
+	if err := resolveNodeFlags(conf, role, cohorts, decisionTimeout, protocolFlag, *cli, *cliAddr); err != nil {
+		return nil, err
+	}
+
+	return conf, nil
+}
+
+// resolveNodeFlags applies the parsed flag values to conf: role-specific
+// arguments, protocol, timeouts, validation, and the client API address.
+func resolveNodeFlags(
+	conf *nodeConfig,
+	role, cohorts, decisionTimeout, protocolFlag string,
+	cli bool,
+	cliAddr string,
+) error {
 	for addr := range strings.SplitSeq(cohorts, ",") {
 		if addr = strings.TrimSpace(addr); addr != "" {
 			conf.Cohorts = append(conf.Cohorts, addr)
@@ -250,37 +265,37 @@ func parseNodeFlags(role string, args []string, output io.Writer) (*nodeConfig, 
 	case dto.ProtocolThreePhase.String():
 		conf.Protocol = dto.ProtocolThreePhase
 	default:
-		return nil, fmt.Errorf("invalid -protocol %q: use two-phase or three-phase", protocolFlag)
+		return fmt.Errorf("invalid -protocol %q: use two-phase or three-phase", protocolFlag)
 	}
 
 	if role == roleCohort {
 		var err error
 		if conf.DecisionTimeout, err = parseTimeout(decisionTimeout); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
 	if err := conf.validate(); err != nil {
-		return nil, err
+		return err
 	}
 
 	switch {
-	case *cliAddr != "":
-		if err := dto.Addr(*cliAddr).Validate(); err != nil {
-			return nil, fmt.Errorf("-cli-addr: %w", err)
+	case cliAddr != "":
+		if err := dto.Addr(cliAddr).Validate(); err != nil {
+			return fmt.Errorf("-cli-addr: %w", err)
 		}
 
-		conf.ClientAddr = *cliAddr
-	case *cli:
+		conf.ClientAddr = cliAddr
+	case cli:
 		var err error
 		if conf.ClientAddr, err = clientAddr(conf.Addr); err != nil {
-			return nil, fmt.Errorf("-cli: %w", err)
+			return fmt.Errorf("-cli: %w", err)
 		}
 
 		conf.clientAddrAuto = true
 	}
 
-	return conf, nil
+	return nil
 }
 
 func (conf *nodeConfig) validate() error {
