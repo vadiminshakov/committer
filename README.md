@@ -61,7 +61,7 @@ Open [localhost:8080](http://localhost:8080). `demo` starts a coordinator and on
 
 ### Client commands
 
-`--addr` / `-addr` is the node's protocol `-addr`. `put` goes to a coordinator (default `localhost:3000`) and `get` to a cohort (default `localhost:3001`). The CLI dials that address's **port + 1000** (printed when a node starts with `-cli`).
+`--addr` / `-addr` is the node's protocol `-addr`. `put` goes to a coordinator (default `localhost:3000`) and `get` to a cohort (default `localhost:3001`). The CLI dials that address's **port + 1000** (printed when a node starts with `-cli`). If a node uses `-cli-addr` instead, pass the same address to the command's `-cli-addr` flag.
 
 ```bash
 ./bin/committer put greeting hello
@@ -207,7 +207,7 @@ Node commands do **not** enable the CLI by default — use `-cli` (or `-cli-addr
 | `coordinator` | cohort | Coordinator address | required |
 | `cohorts` | coordinator | Comma-separated cohort addresses | required |
 | `protocol` | both | `two-phase` or `three-phase` (`-committype` is a deprecated alias) | `two-phase` |
-| `timeout` | cohort | 3PC autocommit delay and in-doubt retry interval | `1s` |
+| `decision-timeout` | cohort | How long the cohort waits for the coordinator's decision: 3PC autocommit delay and in-doubt retry interval | `1s` |
 | `data-dir` | both | Root for the WAL and a cohort's database | `.data` |
 | `viz-port` | both | Protocol visualization HTTP port; 0 disables it | `0` |
 

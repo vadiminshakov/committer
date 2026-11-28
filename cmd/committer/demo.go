@@ -44,10 +44,10 @@ func runDemo(stdout, stderr io.Writer) error {
 
 	collector := viz.NewCollector(nil)
 	viz.NewServer(collector, viz.Node{
-		Role:        roleCoordinator,
-		Addr:        demoCoordinatorAddr,
-		Cohorts:     []string{demoCohortAddr},
-		CommitType:  dto.ProtocolTwoPhase.String(),
+		Role:       roleCoordinator,
+		Addr:       demoCoordinatorAddr,
+		Cohorts:    []string{demoCohortAddr},
+		CommitType: dto.ProtocolTwoPhase.String(),
 	}, demoVizPort).Start()
 
 	var emitter events.Emitter = collector

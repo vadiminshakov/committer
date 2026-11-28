@@ -43,7 +43,9 @@ func runCLICommand(command string, args []string, stdout, stderr io.Writer) erro
 	flagset := flag.NewFlagSet("committer "+command, flag.ContinueOnError)
 	flagset.SetOutput(stderr)
 	addr := flagset.String("addr", defaultAddrs[command],
-		"protocol -addr of the target node (started with -cli); put uses a coordinator, get a cohort; CLI port is that port + 1000")
+		"protocol -addr of the node; the CLI dials its port + 1000 (put: a coordinator, get: a cohort)")
+	cliAddr := flagset.String("cli-addr", "",
+		"client API address of the node; overrides the default -addr port + 1000")
 	timeout := flagset.Duration("timeout", defaultCLITimeout, "request deadline, e.g. 5s or 500ms")
 
 	flagset.Usage = func() {
@@ -60,13 +62,11 @@ func runCLICommand(command string, args []string, stdout, stderr io.Writer) erro
 	}
 
 	expected := map[string]int{cmdPut: putArgCount, cmdGet: getArgCount}[command]
-	if flagset.NArg() != expected {
-		flagset.Usage()
-
-		return fmt.Errorf("%s requires %d arguments; place flags before arguments", command, expected)
+	if err := checkArgCount(flagset, command, expected); err != nil {
+		return err
 	}
 
-	target, err := cliTarget(*addr)
+	target, err := cliTarget(*addr, *cliAddr)
 	if err != nil {
 		return err
 	}
@@ -91,16 +91,45 @@ func runCLICommand(command string, args []string, stdout, stderr io.Writer) erro
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 
+	displayAddr := *addr
+	if *cliAddr != "" {
+		displayAddr = *cliAddr
+	}
+
 	if err := invokeCLIOperation(cli, command, flagset.Args(), stdout, ctx); err != nil {
 		return fmt.Errorf("%s at %s failed: %s%s",
-			command, *addr, cliErrorMessage(err), hintForCLIError(command, err))
+			command, displayAddr, cliErrorMessage(err), hintForCLIError(command, err))
 	}
 
 	return nil
 }
 
-// cliTarget returns the client API address of the node whose -addr is addr.
-func cliTarget(addr string) (string, error) {
+func checkArgCount(flagset *flag.FlagSet, command string, expected int) error {
+	got := flagset.NArg()
+	if got == expected {
+		return nil
+	}
+
+	flagset.Usage()
+
+	msg := fmt.Sprintf("%s requires %d arguments, got %d", command, expected, got)
+	if got > expected {
+		msg += "; flags must precede arguments"
+	}
+
+	return errors.New(msg)
+}
+
+
+func cliTarget(addr, cliAddr string) (string, error) {
+	if cliAddr != "" {
+		if err := dto.Addr(cliAddr).Validate(); err != nil {
+			return "", fmt.Errorf("invalid -cli-addr flag: %w", err)
+		}
+
+		return cliAddr, nil
+	}
+
 	if err := dto.Addr(addr).Validate(); err != nil {
 		return "", fmt.Errorf("invalid -addr flag: %w", err)
 	}
@@ -201,7 +230,7 @@ func hintForCLIError(command string, err error) string {
 
 	switch code {
 	case codes.Unavailable:
-		hint = "; check that the node is running with -cli and -addr matches its protocol -addr (CLI listens on that port + 1000)"
+		hint = "; check that the node serves the CLI (-cli or -cli-addr) and the address matches"
 	case codes.DeadlineExceeded:
 		hint = "; check node connectivity or increase -timeout"
 	case codes.NotFound:

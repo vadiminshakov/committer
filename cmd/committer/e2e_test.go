@@ -23,17 +23,17 @@ var (
 		COORDINATOR_TYPE: {
 			{Addr: "localhost:2938", ClientAddr: "localhost:3938", Role: "coordinator",
 				Cohorts:  []string{"localhost:2345", "localhost:2384", "localhost:7532", "localhost:5743", "localhost:4991"},
-				Protocol: dto.ProtocolTwoPhase, Timeout: 100 * time.Millisecond},
+				Protocol: dto.ProtocolTwoPhase, DecisionTimeout: 100 * time.Millisecond},
 			{Addr: "localhost:5002", ClientAddr: "localhost:6002", Role: "coordinator",
 				Cohorts:  []string{"localhost:2345", "localhost:2384", "localhost:7532", "localhost:5743", "localhost:4991"},
-				Protocol: dto.ProtocolThreePhase, Timeout: 100 * time.Millisecond},
+				Protocol: dto.ProtocolThreePhase, DecisionTimeout: 100 * time.Millisecond},
 		},
 		COHORT_TYPE: {
-			&nodeConfig{Addr: "localhost:2345", ClientAddr: "localhost:3345", Role: "cohort", Coordinator: "localhost:2938", Timeout: 800 * time.Millisecond, Protocol: dto.ProtocolThreePhase},
-			&nodeConfig{Addr: "localhost:2384", ClientAddr: "localhost:3384", Role: "cohort", Coordinator: "localhost:2938", Timeout: 800 * time.Millisecond, Protocol: dto.ProtocolThreePhase},
-			&nodeConfig{Addr: "localhost:7532", ClientAddr: "localhost:8532", Role: "cohort", Coordinator: "localhost:2938", Timeout: 800 * time.Millisecond, Protocol: dto.ProtocolThreePhase},
-			&nodeConfig{Addr: "localhost:5743", ClientAddr: "localhost:6743", Role: "cohort", Coordinator: "localhost:2938", Timeout: 800 * time.Millisecond, Protocol: dto.ProtocolThreePhase},
-			&nodeConfig{Addr: "localhost:4991", ClientAddr: "localhost:5991", Role: "cohort", Coordinator: "localhost:2938", Timeout: 800 * time.Millisecond, Protocol: dto.ProtocolThreePhase},
+			&nodeConfig{Addr: "localhost:2345", ClientAddr: "localhost:3345", Role: "cohort", Coordinator: "localhost:2938", DecisionTimeout: 800 * time.Millisecond, Protocol: dto.ProtocolThreePhase},
+			&nodeConfig{Addr: "localhost:2384", ClientAddr: "localhost:3384", Role: "cohort", Coordinator: "localhost:2938", DecisionTimeout: 800 * time.Millisecond, Protocol: dto.ProtocolThreePhase},
+			&nodeConfig{Addr: "localhost:7532", ClientAddr: "localhost:8532", Role: "cohort", Coordinator: "localhost:2938", DecisionTimeout: 800 * time.Millisecond, Protocol: dto.ProtocolThreePhase},
+			&nodeConfig{Addr: "localhost:5743", ClientAddr: "localhost:6743", Role: "cohort", Coordinator: "localhost:2938", DecisionTimeout: 800 * time.Millisecond, Protocol: dto.ProtocolThreePhase},
+			&nodeConfig{Addr: "localhost:4991", ClientAddr: "localhost:5991", Role: "cohort", Coordinator: "localhost:2938", DecisionTimeout: 800 * time.Millisecond, Protocol: dto.ProtocolThreePhase},
 		},
 	}
 )

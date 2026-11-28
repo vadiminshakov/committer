@@ -16,6 +16,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -55,6 +56,10 @@ func execute(args []string, stdout, stderr io.Writer) error {
 
 	switch args[0] {
 	case "demo":
+		if len(args) > 1 {
+			return errors.New("demo takes no arguments")
+		}
+
 		return runDemo(stdout, stderr)
 	case cmdPut, cmdGet:
 		return runCLICommand(args[0], args[1:], stdout, stderr)

@@ -36,15 +36,16 @@ const (
 
 // nodeConfig holds the flags of a node command.
 type nodeConfig struct {
-	Role        string // roleCoordinator or roleCohort
-	Addr        string // protocol traffic
-	ClientAddr  string // serves put and get with -cli; empty disables the client API
-	Coordinator string // cohort only
-	Cohorts     []string
-	Protocol    dto.Protocol
-	Timeout     time.Duration // 3PC autocommit delay
-	DataDir     string
-	VizPort     int // 0 disables the visualization
+	Role            string // roleCoordinator or roleCohort
+	Addr            string // protocol traffic
+	ClientAddr      string // serves put and get with -cli/-cli-addr; empty disables the client API
+	clientAddrAuto  bool   // ClientAddr derived from -cli as protocol port + 1000
+	Coordinator     string // cohort only
+	Cohorts         []string
+	Protocol        dto.Protocol
+	DecisionTimeout time.Duration // how long a cohort waits for the coordinator's decision
+	DataDir         string
+	VizPort         int // 0 disables the visualization
 }
 
 // runNode parses the flags of a node with the given role, starts the node and
@@ -92,10 +93,13 @@ func runNode(role string, args []string, stderr io.Writer) error {
 	}
 
 	if conf.ClientAddr != "" {
-		slog.Info("CLI ready",
-			"put_get", conf.ClientAddr,
-			"protocol_addr", conf.Addr,
-			"note", fmt.Sprintf("CLI listens on protocol port + %d", clientAddrPortOffset))
+		attrs := []any{"put_get", conf.ClientAddr, "protocol_addr", conf.Addr}
+		if conf.clientAddrAuto {
+			attrs = append(attrs, "note",
+				fmt.Sprintf("default CLI port is the protocol port + %d", clientAddrPortOffset))
+		}
+
+		slog.Info("CLI ready", attrs...)
 	}
 
 	<-signals
@@ -149,7 +153,7 @@ func startCohort(ctx context.Context, conf *nodeConfig, emitter events.Emitter) 
 		Addr:        dto.Addr(conf.Addr),
 		Coordinator: dto.Addr(conf.Coordinator),
 		Protocol:    conf.Protocol,
-		Timeout:     conf.Timeout,
+		Timeout:     conf.DecisionTimeout,
 		DataDir:     conf.DataDir,
 		Emitter:     emitter,
 	}, stateStore)
@@ -212,16 +216,18 @@ func parseNodeFlags(role string, args []string, output io.Writer) (*nodeConfig, 
 	flagset.IntVar(&conf.VizPort, "viz-port", 0, "protocol visualization port (0 disables it)")
 	flagset.StringVar(&conf.DataDir, "data-dir", ".data", "persistent data root; keep the same path when restarting")
 
-	var cohorts string
-	var timeout string
+	var (
+		cohorts         string
+		decisionTimeout string
+	)
 
 	switch role {
 	case roleCoordinator:
 		flagset.StringVar(&cohorts, "cohorts", "", "comma-separated cohort addresses (required)")
 	case roleCohort:
 		flagset.StringVar(&conf.Coordinator, "coordinator", "", "coordinator address (required)")
-		flagset.StringVar(&timeout, "timeout", "1s",
-			"3PC autocommit delay and in-doubt retry interval, e.g. 1s or 500ms (bare numbers mean milliseconds)")
+		flagset.StringVar(&decisionTimeout, "decision-timeout", "1s",
+			"wait for the coordinator's decision: 3PC autocommit delay and in-doubt poll interval; bare numbers mean ms")
 	}
 
 	if err := flagset.Parse(args); err != nil {
@@ -249,7 +255,7 @@ func parseNodeFlags(role string, args []string, output io.Writer) (*nodeConfig, 
 
 	if role == roleCohort {
 		var err error
-		if conf.Timeout, err = parseTimeout(timeout); err != nil {
+		if conf.DecisionTimeout, err = parseTimeout(decisionTimeout); err != nil {
 			return nil, err
 		}
 	}
@@ -263,12 +269,15 @@ func parseNodeFlags(role string, args []string, output io.Writer) (*nodeConfig, 
 		if err := dto.Addr(*cliAddr).Validate(); err != nil {
 			return nil, fmt.Errorf("-cli-addr: %w", err)
 		}
+
 		conf.ClientAddr = *cliAddr
 	case *cli:
 		var err error
 		if conf.ClientAddr, err = clientAddr(conf.Addr); err != nil {
 			return nil, fmt.Errorf("-cli: %w", err)
 		}
+
+		conf.clientAddrAuto = true
 	}
 
 	return conf, nil
@@ -368,20 +377,20 @@ func clientAddr(addr string) (string, error) {
 	return net.JoinHostPort(host, strconv.Itoa(port+clientAddrPortOffset)), nil
 }
 
-// parseTimeout parses the -timeout flag: a Go duration string or a bare
-// number of milliseconds.
+// parseTimeout parses the -decision-timeout flag: a Go duration string or a
+// bare number of milliseconds.
 func parseTimeout(raw string) (time.Duration, error) {
 	duration, err := time.ParseDuration(raw)
 	if ms, parseErr := strconv.ParseUint(raw, 10, 64); parseErr == nil {
 		if ms > uint64((1<<63-1)/int64(time.Millisecond)) {
-			return 0, errors.New("-timeout is too large")
+			return 0, errors.New("-decision-timeout is too large")
 		}
 
 		duration, err = time.Duration(ms)*time.Millisecond, nil
 	}
 
 	if err != nil || duration < time.Millisecond || duration%time.Millisecond != 0 {
-		return 0, errors.New("-timeout must be a positive whole number of milliseconds, e.g. 500ms or 1s")
+		return 0, errors.New("-decision-timeout must be a positive whole number of milliseconds, e.g. 500ms or 1s")
 	}
 
 	return duration, nil
